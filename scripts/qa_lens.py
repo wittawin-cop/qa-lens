@@ -298,6 +298,8 @@ def cmd_cover(a) -> None:
     if a.status in ("Not tested", "Blocked", "Partly tested") and not a.note:
         fail("Say why in --note (e.g. 'needs LINE login', 'payment uses a real provider').")
     area["status"], area["note"] = a.status, a.note or area.get("note", "")
+    if a.set_bugs is not None:  # replace the list (fixes a bug attached to the wrong area)
+        area["bugs"] = list(a.set_bugs)
     for bid in a.bugs or []:
         if bid not in area["bugs"]:
             area["bugs"].append(bid)
@@ -467,7 +469,8 @@ def main() -> None:
     s = sub.add_parser("cover", help="record the outcome of one coverage area")
     s.add_argument("--root"); s.add_argument("--id", required=True)
     s.add_argument("--status", required=True, help=" | ".join(COVERAGE_STATUSES))
-    s.add_argument("--note"); s.add_argument("--bugs", nargs="*")
+    s.add_argument("--note"); s.add_argument("--bugs", nargs="*", help="add these bug codes")
+    s.add_argument("--set-bugs", nargs="*", help="replace the bug list (empty = clear)")
     s.set_defaults(fn=cmd_cover)
 
     s = sub.add_parser("render", help="rewrite qa-lens.md"); s.add_argument("--root")

@@ -15,8 +15,12 @@ Each release bumps `VERSION`; the installer prints the old and new version when 
   appendix and never into the deck. Each bug states why it is a bug.
 - SKILL.md is now a short skeleton; details live in `references/` and are read when needed.
 - **Evals**: `evals/finds-seeded-bugs` (a shop with 17 seeded defects, an answer key kept
-  out of the run) and `evals/score.py` for recall/precision. Probe alone: recall 0.53,
+  out of the run) and `evals/score.py` (optimal one-to-one matching) for recall/precision.
+  Full run by an agent blind to the key: recall 0.88, precision 1.0, check clean, buggy-shop
+  untouched. Probe alone: recall 0.53,
   precision 0.85.
+- Fixes from the eval run: `cover --set-bugs` replaces a coverage area's bug list; a primary
+  annotation without `code` is labelled with `--id`; Windows UTF-8 note in SKILL.md.
 - README rewritten in Thai for everyday users.
 
 ## 1.2.0 (2026-11-30)

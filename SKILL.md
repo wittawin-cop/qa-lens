@@ -33,7 +33,11 @@ written by the scripts), `qa-lens.md` (report: summary, coverage, details, appen
 
 ## 0. Setup (once per machine)
 
-`python -m pip install -r "$SKILL_DIR/requirements.txt"`. Screenshots and probes drive
+`python -m pip install -r "$SKILL_DIR/requirements.txt"`. On Windows set `PYTHONUTF8=1`
+before running or writing any Python that reads the JSON files (the default codepage
+crashes on Thai text), and put long Thai scripts in a file rather than a shell heredoc.
+`qa_lens.py add` prints the assigned code as `"id"`; a capture annotation without `code`
+gets the `--id` code. Screenshots and probes drive
 the installed Microsoft Edge (`--channel msedge`); use `--channel chrome` if Edge is missing.
 
 **Updating the skill itself** ("update qa-lens", "อัปเดต skill"): the `/qa-lens-update`

@@ -176,6 +176,9 @@ def main() -> None:
         fail(f"No spec given and {saved_spec} does not exist.")
     raw_spec = json.loads(spec_path.read_text(encoding="utf-8"))
     spec = dict(raw_spec)
+    for ann in spec.get("annotations", []):  # the primary box is this bug: label it with --id
+        if ann.get("primary", True) and not ann.get("code"):
+            ann["code"] = a.id
     allowed = cfg.get("allowed_hosts", [])
 
     if a.image:

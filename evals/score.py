@@ -41,13 +41,24 @@ def main() -> None:
     # findings matching fewer seeded bugs go first, so specific findings win
     def hits(f):
         return [s for s in seeded if any(re.search(rx, f["text"], re.I) for rx in s["match"])]
-    claimed, mapping = {}, {}
-    for f in sorted(found, key=lambda f: len(hits(f)) or 99):
-        for s in hits(f):
-            if s["id"] not in claimed:
-                claimed[s["id"]] = f["id"]
-                mapping[f["id"]] = s["id"]
-                break
+    # maximum one-to-one matching (augmenting paths), so a finding that fits two seeded
+    # bugs does not steal the one another finding could only have matched
+    options = {f["id"]: [s["id"] for s in hits(f)] for f in found}
+    owner = {}  # seeded id -> finding id
+
+    def assign(fid, seen):
+        for sid in options[fid]:
+            if sid in seen:
+                continue
+            seen.add(sid)
+            if sid not in owner or assign(owner[sid], seen):
+                owner[sid] = fid
+                return True
+        return False
+    for f in found:
+        assign(f["id"], set())
+    claimed = dict(owner)
+    mapping = {fid: sid for sid, fid in owner.items()}
     extra = [f["id"] for f in found if f["id"] not in mapping and any(rx.search(f["text"]) for rx in extras)]
     unmatched = [f["id"] for f in found if f["id"] not in mapping and f["id"] not in extra]
 

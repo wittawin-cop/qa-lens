@@ -109,7 +109,7 @@ python evals/tools/serve_fixture.py --dir evals/finds-seeded-bugs/files/buggy-sh
 python evals/score.py <โปรเจกต์>/qa-lens/qa-lens.json evals/finds-seeded-bugs/answer-key.json
 ```
 
-score.py บอก **recall** (เจอ bug ที่ฝังไว้กี่ตัว), **precision** (รายงานถูกกี่ %) และรายการที่พลาด ผลของเวอร์ชัน 1.3.0: probe อย่างเดียวได้ recall 0.53, precision 0.85 อีก 8 ตัวที่เหลือต้องทดสอบด้วยมือ ใช้กับ `claude plugin eval` ได้ด้วย
+score.py บอก **recall** (เจอ bug ที่ฝังไว้กี่ตัว), **precision** (รายงานถูกกี่ %) และรายการที่พลาด ผลของเวอร์ชัน 1.3.0: probe อย่างเดียวได้ recall 0.53 / precision 0.85 ส่วนการรัน skill ตั้งแต่ต้นจนจบโดย agent ที่ไม่เห็นเฉลย ได้ **recall 0.88 (15 จาก 17) / precision 1.0** ที่พลาดคือปุ่มตะกร้าและช่องค้นหา ซึ่งมีชื่อจาก "0" และ placeholder จึงเป็น bug ที่แทบไม่มีเครื่องมืออัตโนมัติจับได้ ใช้กับ `claude plugin eval` ได้ด้วย
 
 ### ปล่อยเวอร์ชันใหม่
 
