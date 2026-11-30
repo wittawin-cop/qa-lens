@@ -12,6 +12,8 @@ Each release bumps `VERSION`; the installer prints the old and new version when 
 - New `/qa-lens-update` command, installed next to the skill by the installer.
 - The installer hands its post-install steps to the version it just pulled, so new steps
   run on the first update.
+- `qa-lens.md` no longer embeds screenshots in the bug details (it made the file too
+  heavy); each bug links to its image in a **Screenshot** row instead.
 - Fix: decks could be saved with two `slide7.xml` entries after slides were added and
   removed (PowerPoint would offer to repair the file).
 

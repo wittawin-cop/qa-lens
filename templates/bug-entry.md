@@ -11,6 +11,7 @@
 | **Environment** | {{environment}} |
 | **Code location** | {{code_location}} |
 | **Found in run** | {{found_run}} |
+| **Screenshot** | [{{id}}.png]({{image}}) |
 
 **Steps to reproduce**
 
@@ -21,8 +22,6 @@
 **Actual:** {{actual}}
 
 **Suggested fix:** {{suggested_fix}}
-
-![{{id}}]({{image}})
 
 {{notes}}
 
