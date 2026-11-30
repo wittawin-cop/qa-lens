@@ -15,14 +15,13 @@ audit, suggest a dedicated security review.
 - What the code shows: authorization checks missing on API routes, secrets in the repo,
   user input placed into HTML without escaping (`innerHTML`, `dangerouslySetInnerHTML`).
 
-## Only with the user's go-ahead in chat, on test data you created
+## When the run may change data (sandbox, or staging approved this run)
 
-- **Server-side validation**: send the API the value the form would block (too long,
-  wrong type, negative price) using the test account. Client-only validation is a bug.
-- **Access control (IDOR)**: with two test accounts the user provides, check whether one
-  can read the other's order/page by changing the ID. Never use real users' IDs.
-- **Reflected input**: put a harmless marker such as `<i>qa-lens</i>` in a text field or
-  URL parameter and see whether it renders as HTML. Do not use script payloads.
+`init` reports the mode. In those runs, on QA- data and test accounts, do the active
+checks in `business-logic.md`: role matrix and IDOR (`apitest.py`), server-side
+validation, harmless injection markers (`<i>QA-x</i>`, `{{7*7}}`, never scripts),
+account enumeration and a small rate-limit check (≤ 20 requests). In a read-only run,
+describe these as "Not tested" in coverage and say why.
 
 ## Never
 

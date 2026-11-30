@@ -32,7 +32,7 @@ from urllib.parse import urljoin, urlparse
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from capture import NOISE, host_allowed, launch, parse_viewport  # noqa: E402
-from qa_lens import fail, load_config, load_store, out, out_dir, resolve_root  # noqa: E402
+from qa_lens import fail, load_config, load_store, out, out_dir, resolve_root, role_state  # noqa: E402
 
 AXE_JS = (Path(__file__).resolve().parent / "vendor" / "axe.min.js").read_text(encoding="utf-8")
 LOCAL = re.compile(r"^(localhost|127\.0\.0\.1|\[?::1\]?|.*\.localhost|.*\.test)$", re.I)
@@ -343,6 +343,7 @@ def main() -> None:
     p.add_argument("--no-links", action="store_true")
     p.add_argument("--max-links", type=int, default=40)
     p.add_argument("--channel")
+    p.add_argument("--role", help="probe signed in as this role (auth.py)")
     a = p.parse_args()
 
     root, _ = resolve_root(a.root)
@@ -358,7 +359,7 @@ def main() -> None:
         if not host_allowed(u, allowed):
             fail(f"{u} is not localhost/*.test or in allowed_hosts; ask the user first.")
     vps = (a.viewports or ",".join(cfg.get("viewports", ["1440x900", "390x844"]))).split(",")
-    auth = out_dir(root, cfg) / ".auth" / "state.json"
+    auth = role_state(root, a.role, cfg)
 
     from playwright.sync_api import sync_playwright
     cands, facts = [], []

@@ -9,6 +9,7 @@
 | **Confidence** | {{confidence}} |
 | **Why it is a bug** | {{oracle}} |
 | **Coverage area** | {{area}} |
+| **Role** | {{role}} |
 | **Page** | {{page}} |
 | **URL** | {{urls}} |
 | **Environment** | {{environment}} |
@@ -25,6 +26,8 @@
 **Actual:** {{actual}}
 
 **Suggested fix:** {{suggested_fix}}
+
+{{curl}}
 
 {{notes}}
 

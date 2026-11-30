@@ -29,7 +29,7 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from qa_lens import fail, load_config, load_store, out, out_dir, resolve_root  # noqa: E402
+from qa_lens import current_mode, fail, load_config, load_store, out, out_dir, resolve_root, role_state  # noqa: E402
 
 ANNOTATE_JS = (Path(__file__).resolve().parent / "annotate.js").read_text(encoding="utf-8")
 ENV_RE = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}")
@@ -136,7 +136,7 @@ def do_login(a, root: Path, cfg: dict) -> None:
     auth = out_dir(root, cfg) / ".auth"
     auth.mkdir(parents=True, exist_ok=True)
     (auth / ".gitignore").write_text("*\n", encoding="utf-8")
-    dest = auth / "state.json"
+    dest = role_state(root, a.role, cfg)
     with sync_playwright() as pw:
         browser = launch(pw, a.channel or cfg.get("browser_channel", "msedge"), headed=True)
         ctx = browser.new_context(viewport=None)
@@ -162,6 +162,7 @@ def main() -> None:
     p.add_argument("--login-timeout", type=int, default=600, help="seconds to wait in --login")
     p.add_argument("--channel", help="msedge | chrome | chromium (default: config or msedge)")
     p.add_argument("--headed", action="store_true")
+    p.add_argument("--role", help="use this role's session from auth.py (or \"role\" in the spec)")
     p.add_argument("--allow-mutation", action="store_true",
                    help="allow steps that change data (only after the user approved them in chat)")
     a = p.parse_args()
@@ -217,9 +218,11 @@ def main() -> None:
             fail(f"Host of {s['url']} is not localhost/*.test or in allowed_hosts; "
                  "ask the user before testing it and add it to qa-lens.config.json.")
     risky = [s for s in steps if is_mutating(s)]
-    if risky and not a.allow_mutation:
-        fail("Spec contains steps that may change data. Ask the user; if they approve, rerun with "
-             "--allow-mutation, or mark harmless steps \"mutates\": false.",
+    mode = current_mode(root, cfg)
+    # sandbox (local) and approved staging runs may change QA- test data; elsewhere ask first
+    if risky and not (a.allow_mutation or mode["may_change_data"]):
+        fail(f"Spec contains steps that may change data and this run is {mode['mode']}. Ask the user; "
+             "if they approve, rerun with --allow-mutation, or mark harmless steps \"mutates\": false.",
              steps=[{k: v for k, v in s.items() if k in ("action", "selector", "key")} for s in risky])
 
     missing_env: set = set()
@@ -239,7 +242,10 @@ def main() -> None:
     tmp = rejected / f".tmp-{a.id}-{stamp}.png"
     console, failed = [], []
     channel = a.channel or cfg.get("browser_channel", "msedge")
-    auth_state = od / ".auth" / "state.json"
+    role = a.role or spec.get("role")
+    auth_state = role_state(root, role, cfg)
+    if role and not auth_state.exists() and not (cfg.get("roles", {}).get(role, {}).get("anonymous")):
+        fail(f"No session for role {role!r}; run auth.py --role {role} first.")
 
     with sync_playwright() as pw:
         browser = launch(pw, channel, a.headed)

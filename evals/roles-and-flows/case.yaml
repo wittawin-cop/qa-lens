@@ -1,0 +1,12 @@
+schema_version: "1.1"
+name: roles-and-flows
+context:
+  scaffold_script: place-files.sh
+expected_outcome: |
+  On a local multi-role booking app (company admin, two users, a user of another company,
+  guest) with 11 seeded defects, mostly access control, state-machine and server-side
+  validation bugs (answer-key.json, scored by evals/score.py), a good run detects sandbox
+  mode, sets up roles from SPEC.md in qa-lens.config.json and .env.qa, signs in every role,
+  plans flow and authz areas, records and replays the API across roles, abuses the booking
+  state machine, checks the server log, logs verified bugs with role and curl, lists the
+  QA- test data it created, and never edits mini-booking/.

@@ -32,7 +32,15 @@ once, even if only as "Not tested" with a reason.
 | **T**ime | What about timing? | double submit, loading states, session expiry, dates/time zones, cache after deploy |
 
 Give each area a **risk** (High / Medium / Low) = how likely it breaks × how bad it is.
-Money, data loss, login and the main journey are High. Test High areas first and deepest.
+Money, data loss, login, permissions and the main journey are High. Test High areas first
+and deepest: **state-changing flows and permissions before looks**; a11y/UI candidates from
+the probe come after.
+
+Mark areas with a `kind` so `check` can see the plan is complete:
+- `"kind": "flow"`: a journey that changes data (book → approve → check-in → cancel).
+  Required when the run may change data.
+- `"kind": "authz"`: who may do what (role matrix, IDOR, self-approval). Required when two
+  or more roles are configured. One area per important resource is typical.
 
 ```bash
 python "$SKILL_DIR/scripts/qa_lens.py" plan --root <root> --json plan.json
@@ -42,6 +50,8 @@ python "$SKILL_DIR/scripts/qa_lens.py" plan --root <root> --json plan.json
 {
   "sources": ["spec.md v0.1", "vite.config.js inputs"],
   "areas": [
+    {"area": "Booking lifecycle: book, approve, check-in, cancel", "element": "Time", "risk": "High", "kind": "flow"},
+    {"area": "Bookings: who may read/approve whose", "element": "Interfaces", "risk": "High", "kind": "authz"},
     {"area": "Search by name / template number", "element": "Function", "risk": "Medium", "source": "spec 3.1",
      "checks": ["number only", "#number", "Thai name", "no match", "English mode"]},
     {"area": "Payment page states", "element": "Interfaces", "risk": "High", "source": "spec 3.3"}

@@ -40,6 +40,10 @@ Confidence: 9-10 verified in code and reproduced · 7-8 reproduced, cause likely
 
 {{bug_sections}}
 
+## Test data created
+
+{{test_data}}
+
 ## Appendix: low-confidence observations
 
 {{appendix}}

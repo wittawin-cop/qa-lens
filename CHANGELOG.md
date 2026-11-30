@@ -2,6 +2,30 @@
 
 Each release bumps `VERSION`; the installer prints the old and new version when it updates.
 
+## 1.4.0 (2026-11-30): roles, flows and attacker thinking
+Prompted by a side-by-side with a manual run that found more serious bugs by logging in as
+every role and changing real (test) data. qa-lens had confused "never edit code" with
+"never touch data".
+- **Mode by host**: localhost/`*.test` = sandbox (create and change QA- test data, call the
+  API, every role); staging in `allowed_hosts` = one approval per run (`init --approve-staging`);
+  anything else = read-only. Code is never edited in any mode. `capture.py` follows the mode.
+- **Roles**: `roles` in `qa-lens.config.json` with `rank`, credentials from `.env.qa`
+  (`templates/env.qa.example`); `auth.py` signs every role in and keeps one session each;
+  `capture.py` / `probe.py` take `--role`.
+- **`apitest.py`**: `record` the app's API while using it, `matrix` replays every request
+  as every other role and anonymously (data-aware comparison), `idor` probes neighbouring
+  ids, `send` for validation/injection/enumeration/rate-limit checks. Candidates carry a curl
+  repro with the session as a placeholder.
+- **References**: `business-logic.md` (role matrix, state-machine abuse, inputs, accounts)
+  and `side-effects.md` (server logs, read-only database, email catchers, scheduled jobs).
+  Plans need `kind: "flow"` and `kind: "authz"` areas; `check` enforces it. Flows and
+  permissions come before a11y/UI.
+- Bugs can carry `role` and `repro_curl` (shown in the report); API-only bugs may use the
+  curl instead of a screenshot. A **Test data created** ledger (`qa_lens.py data`, filled
+  automatically by data-changing API calls) lists everything the run made.
+- **Eval** `evals/roles-and-flows`: Mini Booking, 4 roles, 11 seeded access-control,
+  state-machine and validation bugs.
+
 ## 1.3.1 (2026-11-30)
 - Found by running the installed skill on three real projects (This-love, Aniversary and
   the seeded shop): coverage areas are now `AR1…` (they clashed with Accessibility bugs

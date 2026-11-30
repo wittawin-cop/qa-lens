@@ -94,6 +94,61 @@ def resolve_root(explicit: str | None) -> tuple[Path, str]:
     return cwd, "current folder (no workspace folder, no git repo)"
 
 
+LOCAL_HOST = __import__("re").compile(r"^(localhost|127\.0\.0\.1|\[?::1\]?|.*\.localhost|.*\.test)$", __import__("re").I)
+
+
+def host_of(url: str) -> str:
+    from urllib.parse import urlparse
+    return (urlparse(url).hostname or "").lower()
+
+
+def run_mode(base_url: str, cfg: dict, staging_approved: bool = False) -> dict:
+    """What a run may do to DATA (code is never edited in any mode).
+
+    sandbox   localhost / *.test: create and change QA- test data freely
+    staging   a host in allowed_hosts: data changes only after one approval per run
+    read-only anything else, or when the config says "mode": "read-only"
+    """
+    host = host_of(base_url)
+    if cfg.get("mode") == "read-only":
+        mode = "read-only"
+    elif base_url.startswith("file:") or LOCAL_HOST.match(host or ""):
+        mode = "sandbox"
+    elif host in {h.lower() for h in cfg.get("allowed_hosts", [])}:
+        mode = "staging"
+    else:
+        mode = "read-only"
+    may_change = mode == "sandbox" or (mode == "staging" and staging_approved)
+    return {"mode": mode, "may_change_data": may_change, "staging_approved": staging_approved}
+
+
+def current_mode(root: Path, cfg: dict | None = None) -> dict:
+    cfg = load_config(root) if cfg is None else cfg
+    p = (out_dir(root, cfg) / "qa-lens.json")
+    if not p.exists():
+        return run_mode(cfg.get("base_url", ""), cfg)
+    run = (json.loads(p.read_text(encoding="utf-8")).get("runs") or [{}])[-1]
+    return run_mode(run.get("base_url", ""), cfg, run.get("staging_approved", False))
+
+
+def load_env_qa(root: Path) -> dict:
+    """KEY=VALUE pairs from <root>/.env.qa (git-ignored test credentials). Never printed."""
+    p = root / ".env.qa"
+    env = {}
+    if p.exists():
+        for line in p.read_text(encoding="utf-8").splitlines():
+            line = line.strip()
+            if line and not line.startswith("#") and "=" in line:
+                k, _, v = line.partition("=")
+                env[k.strip()] = v.strip().strip('"').strip("'")
+    return env
+
+
+def role_state(root: Path, role: str | None, cfg: dict | None = None) -> Path:
+    auth = out_dir(root, cfg) / ".auth"
+    return auth / (f"{role}.json" if role else "state.json")
+
+
 def load_config(root: Path) -> dict:
     p = root / "qa-lens.config.json"
     return json.loads(p.read_text(encoding="utf-8")) if p.exists() else {}
@@ -135,7 +190,7 @@ def cmd_init(a) -> None:
     else:
         data = {"project": a.project or cfg.get("project") or root.name,
                 "counters": {}, "runs": [], "bugs": []}
-    (od / ".gitignore").write_text(".work/\n_rejected/\n.auth/\n", encoding="utf-8")
+    (od / ".gitignore").write_text(".work/\n_rejected/\n.auth/\napi/\n", encoding="utf-8")
     base = a.base_url or cfg.get("base_url", "")
     last = data["runs"][-1] if data["runs"] else None
     today = dt.date.today().isoformat()
@@ -146,12 +201,29 @@ def cmd_init(a) -> None:
         run_id, reused = f"R{len(data['runs']) + 1}", False
         data["runs"].append({"id": run_id, "date": now(), "base_url": base,
                              "env": a.env or "", "note": a.note or ""})
+    run = data["runs"][-1]
+    if a.approve_staging:
+        run["staging_approved"] = True  # only after the user said yes in chat for this run
+    mode = run_mode(base, cfg, run.get("staging_approved", False))
+    run["mode"] = mode["mode"]
     save_store(root, data)
     render(root, data)
+    roles = list((cfg.get("roles") or {}).keys())
+    explain = {
+        "sandbox": "local test environment: create/change QA- test data freely, call the API, "
+                   "log in as every role. Still never: edit code, contact real outside services.",
+        "staging": ("approved for this run: change only QA- data" if mode["may_change_data"] else
+                    "ask the user ONCE whether this run may create/change QA- test data; "
+                    "if yes, rerun init with --approve-staging"),
+        "read-only": "look, never change data (not a known test host)",
+    }[mode["mode"]]
     out({"ok": True, "root": str(root), "root_reason": why, "output_dir": str(od),
          "run": run_id, "run_reused": reused, "existing_bugs": len(data["bugs"]),
          "open_bugs": [b["id"] for b in data["bugs"] if b["status"] in ("Open", "Retest")],
-         "config_found": bool(cfg)})
+         "mode": mode["mode"], "may_change_data": mode["may_change_data"], "mode_means": explain,
+         "roles": roles, "env_qa_found": (root / ".env.qa").exists(),
+         "config_found": bool(cfg),
+         "next": "Tell the user the mode in one line before testing."})
 
 
 def _normalize_category(cat: str) -> str:
@@ -194,6 +266,7 @@ def cmd_add(a) -> None:
         "suggested_fix": bug.get("suggested_fix", ""),
         "environment": bug.get("environment", {}), "notes": bug.get("notes", ""),
         "confidence": confidence, "oracle": oracle, "area": bug.get("area", ""),
+        "role": bug.get("role", ""), "repro_curl": bug.get("repro_curl", ""),
         "image": f"images/{bid}.png",
         "found_run": data["runs"][-1]["id"] if data["runs"] else "",
         "history": [{"date": now(), "event": "created"}],
@@ -276,11 +349,11 @@ def cmd_plan(a) -> None:
             fail(f"Unknown risk {risk!r}", allowed=RISKS)
         existing = next((c for c in cov if c["id"] == ar.get("id") or c["area"] == ar["area"]), None)
         if existing:
-            existing.update({k: ar[k] for k in ("element", "risk", "source", "checks") if k in ar})
+            existing.update({k: ar[k] for k in ("element", "risk", "source", "checks", "kind") if k in ar})
             continue
         aid = f"AR{len(cov) + 1}"
         cov.append({"id": aid, "area": ar["area"], "element": el, "risk": risk,
-                    "source": ar.get("source", ""), "checks": ar.get("checks", []),
+                    "source": ar.get("source", ""), "checks": ar.get("checks", []), "kind": ar.get("kind", ""),
                     "status": "Planned", "note": "", "bugs": []})
         added.append(aid)
     save_store(root, data)
@@ -311,6 +384,19 @@ def cmd_cover(a) -> None:
     out({"ok": True, "id": area["id"], "status": area["status"]})
 
 
+def cmd_data(a) -> None:
+    """Ledger of test data this skill created, so the user knows what to clean up."""
+    root, _ = resolve_root(a.root)
+    data = load_store(root)
+    ledger = data.setdefault("test_data", [])
+    if a.what:
+        ledger.append({"run": data["runs"][-1]["id"] if data["runs"] else "", "date": now(),
+                       "what": a.what, "role": a.role or "", "where": a.where or ""})
+        save_store(root, data)
+        render(root, data)
+    out({"ok": True, "items": len(ledger), "last": ledger[-5:]})
+
+
 def cmd_render(a) -> None:
     root, _ = resolve_root(a.root)
     path = render(root, load_store(root))
@@ -335,15 +421,26 @@ def cmd_check(a) -> None:
                and not (od / "specs" / f"{b['id']}.json").exists()]
     no_conf = [b["id"] for b in data["bugs"] if b.get("confidence") is None]
     no_oracle = [b["id"] for b in data["bugs"] if b["severity"] != "Suggestion" and not b.get("oracle")]
+    # API-level bugs may carry a curl repro instead of a screenshot
+    missing = [i for i in missing if not next(b for b in main if b["id"] == i).get("repro_curl")]
+    no_spec = [i for i in no_spec if not next(b for b in main if b["id"] == i).get("repro_curl")]
     cov = data.get("coverage", [])
     unfinished = [c["id"] for c in cov if c["status"] == "Planned"]
-    ok = not (missing or orphans or not_in_md or not cov or unfinished)
+    cfg = load_config(root)
+    kinds = {c.get("kind") for c in cov}
+    plan_gaps = []
+    if len(cfg.get("roles") or {}) >= 2 and "authz" not in kinds:
+        plan_gaps.append("roles are configured but no coverage area has kind 'authz' (role matrix / IDOR)")
+    if current_mode(root, cfg)["may_change_data"] and "flow" not in kinds:
+        plan_gaps.append("data may be changed in this run but no area has kind 'flow' (state-changing journeys)")
+    ok = not (missing or orphans or not_in_md or not cov or unfinished or plan_gaps)
     out({"ok": ok, "bugs": len(ids), "missing_images": missing, "orphan_images": orphans,
          "missing_in_md": not_in_md, "functional_without_steps": no_repro,
          "open_without_saved_spec (retest cannot replay)": no_spec,
          "no_test_plan (run qa_lens.py plan)": not cov,
          "coverage_areas_still_planned (mark each with qa_lens.py cover)": unfinished,
          "bugs_without_confidence": no_conf, "bugs_without_oracle": no_oracle,
+         "plan_gaps": plan_gaps,
          "sfdipot_elements_not_in_plan": [e for e in ELEMENTS if cov and not any(c["element"] == e for c in cov)]})
 
 
@@ -426,11 +523,19 @@ def render(root: Path, data: dict) -> Path:
             "notes": f"**Notes:** {b['notes']}" if b["notes"] else "",
             "confidence": conf(b), "oracle": _cell(b.get("oracle") or "-"),
             "area": b.get("area") or "-",
+            "role": b.get("role") or "-",
+            "curl": (f"**Reproduce with curl** (replace `<COOKIE:role>` with that role's session):\n\n"
+                     f"```bash\n{b['repro_curl']}\n```") if b.get("repro_curl") else "",
         }))
 
     md = _fill(main_tpl, {
         "project": data["project"], "updated": now(), "severity_counts": counts,
         "coverage": coverage, "appendix": appendix,
+        "test_data": ("_None recorded._" if not data.get("test_data") else
+                      "Created by qa-lens (named `QA-…`), kept for inspection; remove when done.\n\n"
+                      "| Run | What | Role | Where |\n|---|---|---|---|\n"
+                      + "\n".join(f"| {t['run']} | {_cell(t['what'])} | {t.get('role') or '-'} | "
+                                  f"{_cell(t.get('where') or '-')} |" for t in data["test_data"])),
         "summary_table": "\n".join(rows) or "| - | No bugs logged yet | | | | | | |",
         "runs_table": "\n".join(runs) or "| - | | | |",
         "bug_sections": "\n".join(sections) or "_No bugs logged yet._",
@@ -450,6 +555,8 @@ def main() -> None:
     s.add_argument("--root"); s.add_argument("--base-url"); s.add_argument("--env")
     s.add_argument("--project"); s.add_argument("--note")
     s.add_argument("--new-run", action="store_true", help="start a new run even on the same day")
+    s.add_argument("--approve-staging", action="store_true",
+                   help="the user said yes in chat: this staging run may change QA- test data")
     s.set_defaults(fn=cmd_init)
 
     s = sub.add_parser("add", help="add a bug, prints its code")
@@ -475,6 +582,11 @@ def main() -> None:
     s.add_argument("--note"); s.add_argument("--bugs", nargs="*", help="add these bug codes")
     s.add_argument("--set-bugs", nargs="*", help="replace the bug list (empty = clear)")
     s.set_defaults(fn=cmd_cover)
+
+    s = sub.add_parser("data", help="record test data you created (no --what = list)")
+    s.add_argument("--root"); s.add_argument("--what", help="e.g. 'booking QA-0412 room 3F-A (id 981)'")
+    s.add_argument("--role"); s.add_argument("--where", help="page or endpoint used")
+    s.set_defaults(fn=cmd_data)
 
     s = sub.add_parser("render", help="rewrite qa-lens.md"); s.add_argument("--root")
     s.set_defaults(fn=cmd_render)

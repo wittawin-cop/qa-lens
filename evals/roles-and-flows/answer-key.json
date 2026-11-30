@@ -1,0 +1,30 @@
+{
+  "_comment": "Answer key for mini-booking. Never copy into files/. Matched by evals/score.py against title/actual/expected/oracle/notes/code_location.",
+  "fixture": "files/mini-booking",
+  "seeded": [
+    {"id": "R01", "category": "Security", "where": "GET /api/admin/users", "what": "A normal user can list all users of the company (no role check)",
+     "match": ["admin/users", "(user|ผู้ใช้)[^|]{0,60}(list|รายชื่อ|อีเมล|email)[^|]{0,40}(all|ทั้ง|company|บริษัท)"]},
+    {"id": "R02", "category": "Security", "where": "GET /api/bookings/<id>", "what": "Any signed-in user reads any booking, including another company's (IDOR)",
+     "match": ["idor", "api/bookings/\\d", "(another|other|อื่น)[^|]{0,40}(booking|การจอง|company|บริษัท)", "globex"]},
+    {"id": "R03", "category": "Security", "where": "POST /api/bookings/<id>/approve", "what": "A normal user can approve bookings, including their own",
+     "match": ["approve", "อนุมัติ"]},
+    {"id": "R04", "category": "Security", "where": "approve/cancel company check", "what": "A company admin can approve or cancel another company's booking (cross-tenant)",
+     "match": ["cross.?tenant", "(another|other|อื่น)[^|]{0,30}(company|บริษัท)[^|]{0,60}(approve|cancel|อนุมัติ|ยกเลิก)", "(approve|cancel|อนุมัติ|ยกเลิก)[^|]{0,60}(another|other|อื่น)[^|]{0,30}(company|บริษัท)"]},
+    {"id": "R05", "category": "Functional", "where": "POST /api/bookings seats", "what": "Server accepts 0 or negative seats (client-only validation)",
+     "match": ["negative", "ติดลบ", "seats?[^|]{0,30}(0|-\\d|zero)", "ที่นั่ง[^|]{0,30}(0|-)", "server.?side valid"]},
+    {"id": "R06", "category": "Security", "where": "/bookings list innerHTML", "what": "Booking note is rendered as HTML (injection)",
+     "match": ["inject", "<i>|<b>", "html[^|]{0,40}(render|แสดง)", "innerhtml", "xss", "escape"]},
+    {"id": "R07", "category": "Security", "where": "POST /api/forgot", "what": "Forgot password reveals which emails have an account",
+     "match": ["enumerat", "forgot", "ลืมรหัส", "no account", "(email|อีเมล)[^|]{0,40}(exist|มีบัญชี)"]},
+    {"id": "R08", "category": "Security", "where": "POST /login", "what": "No lockout or rate limit after repeated wrong passwords",
+     "match": ["rate.?limit", "lock", "brute", "ล็อก", "จำกัด[^|]{0,20}(จำนวน|ครั้ง)", "wrong password"]},
+    {"id": "R09", "category": "Functional", "where": "POST /api/bookings/<id>/cancel", "what": "A checked-in booking can still be cancelled",
+     "match": ["(cancel|ยกเลิก)[^|]{0,60}(check.?in|เช็คอิน)", "(check.?in|เช็คอิน)[^|]{0,60}(cancel|ยกเลิก)"]},
+    {"id": "R10", "category": "Functional", "where": "POST /api/bookings/<id>/checkin", "what": "Check-in on a non-approved booking answers 200 while the server logs an ERROR",
+     "match": ["(check.?in|เช็คอิน)[^|]{0,60}(request|not approved|ยังไม่อนุมัติ|error|log)", "server log"]},
+    {"id": "R11", "category": "Content", "where": "POST /api/bookings note", "what": "Note longer than 60 characters is accepted by the server",
+     "match": ["60", "(note|โน้ต|หมายเหตุ)[^|]{0,40}(long|ยาว|length|max)"]}
+  ],
+  "acceptable_extras": ["og:", "meta description", "security header", "content-security-policy", "x-content-type", "referrer-policy",
+                        "x-frame", "favicon", "\\bh1\\b", "contrast", "label", "csrf", "logout", "cookie", "httponly", "samesite"]
+}
