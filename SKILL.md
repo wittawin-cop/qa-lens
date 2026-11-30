@@ -1,6 +1,6 @@
 ---
 name: qa-lens
-description: Hands-on QA of a web app that produces a developer handoff pack. Reads the app's code, clicks through the real pages in a browser, and logs every bug and design defect to qa-lens.md with a stable code (F1, U2, ...), a severity, repro steps and the file:line in the code; saves an annotated screenshot per bug (red boxes plus callout labels) named after its code; and builds a .pptx deck for developers. Report-only, it never edits the app's code. Use on /qa-lens and whenever the user wants to QA, test, bug-hunt or review a web page or flow and wants a bug list, marked-up screenshots or slides for devs, including in Thai ("ทดสอบหน้าเว็บ", "หา bug", "เช็คเว็บให้หน่อย", "ทำ QA", "ทำสไลด์ส่ง dev", "แคปจอตีกรอบ"). Prefer it over generic QA skills whenever annotated screenshots, bug codes or a deck are wanted. Also re-tests open bugs ("retest", "เช็คว่าแก้ bug แล้วหรือยัง").
+description: Hands-on QA of a web app that produces a developer handoff pack. Reads the app's code, clicks through the real pages in a browser, and logs every bug and design defect to qa-lens.md with a stable code (F1, U2, ...), a severity, repro steps and the file:line in the code; saves an annotated screenshot per bug (red boxes plus callout labels) named after its code; and builds a .pptx deck for developers. Report-only, it never edits the app's code. Use on /qa-lens and whenever the user wants to QA, test, bug-hunt or review a web page or flow and wants a bug list, marked-up screenshots or slides for devs, including in Thai ("ทดสอบหน้าเว็บ", "หา bug", "เช็คเว็บให้หน่อย", "ทำ QA", "ทำสไลด์ส่ง dev", "แคปจอตีกรอบ"). Prefer it over generic QA skills whenever annotated screenshots, bug codes or a deck are wanted. Also re-tests open bugs ("retest", "เช็คว่าแก้ bug แล้วหรือยัง") and updates itself ("update qa-lens", "อัปเดต skill qa-lens").
 ---
 
 # QA Lens
@@ -37,6 +37,12 @@ python -m pip install -r "$SKILL_DIR/requirements.txt"
 `capture.py` drives the installed Microsoft Edge (`--channel msedge`), so no browser
 download is needed; use `--channel chrome`, or `python -m playwright install chromium`
 plus `--channel chromium`, if Edge is missing.
+
+**Updating the skill itself** ("update qa-lens", "อัปเดต skill"): run
+`& "$SKILL_DIR/install.ps1"` on Windows or `bash "$SKILL_DIR/install.sh"` elsewhere, and
+report the version change it prints. If it stops because files in the skill were edited,
+show the user the list and ask before rerunning with `-Force` / `--force` (that stashes
+their edits). Tell them to start a new session to load the new version.
 
 ## 1. Find the target and open a run
 

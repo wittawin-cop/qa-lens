@@ -11,15 +11,39 @@ It only reports: it never edits the app under test.
 
 ![example](examples/demo-output/images/U1.png)
 
-## Install
+## Install and update (same command)
+
+Windows (PowerShell):
 
 ```powershell
-git clone https://github.com/wittawin-cop/qa-lens.git "$HOME\.claude\skills\qa-lens"
-python -m pip install -r "$HOME\.claude\skills\qa-lens\requirements.txt"
+irm https://raw.githubusercontent.com/wittawin-cop/qa-lens/main/install.ps1 | iex
 ```
+
+macOS / Linux:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/wittawin-cop/qa-lens/main/install.sh | bash
+```
+
+Run it again any time to update. It clones into `~/.claude/skills/qa-lens` the first time,
+then fast-forwards to the latest `main`, prints the commits it pulled and the version change,
+and reinstalls the Python packages. Start a new Claude Code session afterwards.
+You can also just ask Claude: "update qa-lens" / "อัปเดต skill qa-lens".
+
+- **Already installed:** `& "$HOME\.claude\skills\qa-lens\install.ps1"` or `bash ~/.claude/skills/qa-lens/install.sh`
+- **You edited the skill:** the update stops and lists your files. Add `-Force` / `--force` to stash them
+  first; get them back with `git -C ~/.claude/skills/qa-lens stash pop`.
+  From the web: `& ([scriptblock]::Create((irm https://raw.githubusercontent.com/wittawin-cop/qa-lens/main/install.ps1))) -Force`
+- **Copied the folder by hand earlier:** that copy is moved to `~/.claude/skill-backups/` and replaced by a git clone.
+- **Plain git also works:** `git -C ~/.claude/skills/qa-lens pull --ff-only`
 
 Screenshots are taken with the installed Microsoft Edge through Playwright (`--channel msedge`),
 so no browser download is needed. Then ask Claude Code: `/qa-lens` or "QA หน้านี้ให้หน่อย แล้วทำสไลด์ส่ง dev".
+
+## Releasing an update (maintainers)
+
+1. Change the skill, bump `VERSION` (e.g. `1.1.0` → `1.2.0`) and add a `CHANGELOG.md` entry.
+2. Commit and push to `main`. Users get it on their next run of the install command.
 
 ## Output
 
@@ -43,6 +67,8 @@ Severity: Critical · High · Medium · Low · Suggestion.
 | Path | What |
 |---|---|
 | `SKILL.md` | The workflow Claude follows |
+| `install.ps1`, `install.sh` | Install and update |
+| `VERSION`, `CHANGELOG.md` | Release number and notes |
 | `scripts/qa_lens.py` | `init`, `add`, `update`, `render`, `check` |
 | `scripts/capture.py` | Replay steps, annotate, save `images/<CODE>.png`; `--login`, `--image` modes |
 | `scripts/annotate.js` | The overlay (Shadow DOM, avoids covering page text) |
