@@ -65,8 +65,8 @@ Use the technique that fits; write the cases into `checks`:
 ## 4. Record the outcome of every area
 
 ```bash
-python "$SKILL_DIR/scripts/qa_lens.py" cover --root <root> --id A3 --status Tested --bugs F2 U1
-python "$SKILL_DIR/scripts/qa_lens.py" cover --root <root> --id A7 --status Blocked --note "needs LINE login"
+python "$SKILL_DIR/scripts/qa_lens.py" cover --root <root> --id AR3 --status Tested --bugs F2 U1
+python "$SKILL_DIR/scripts/qa_lens.py" cover --root <root> --id AR7 --status Blocked --note "needs LINE login"
 ```
 
 Statuses: `Tested`, `Partly tested` (say what was left), `Not tested` (say why),

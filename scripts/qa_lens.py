@@ -177,6 +177,9 @@ def cmd_add(a) -> None:
     if sev != "Suggestion" and not oracle:
         fail("Missing 'oracle': say how you know this is wrong, e.g. 'spec.md 3.1 says ...', "
              "'WCAG 2.2 1.4.3 contrast 4.5:1', 'other pages do X', 'console error'.")
+    area_id = str(bug.get("area", "")).strip()
+    if area_id and not any(c["id"] == area_id for c in data.get("coverage", [])):
+        fail(f"Unknown coverage area {area_id!r}", known=[c["id"] for c in data.get("coverage", [])])
     prefix = CATEGORIES[cat]
     n = data["counters"].get(prefix, 0) + 1
     data["counters"][prefix] = n
@@ -253,7 +256,7 @@ def cmd_update(a) -> None:
 
 
 def cmd_plan(a) -> None:
-    """Set the test plan: coverage areas (merged by id, new ones numbered A1, A2, ...)."""
+    """Set the test plan: coverage areas (merged by id, new ones numbered AR1, AR2, ...)."""
     root, _ = resolve_root(a.root)
     data = load_store(root)
     plan = json.loads(Path(a.json).read_text(encoding="utf-8")) if a.json else json.loads(a.data)
@@ -275,7 +278,7 @@ def cmd_plan(a) -> None:
         if existing:
             existing.update({k: ar[k] for k in ("element", "risk", "source", "checks") if k in ar})
             continue
-        aid = f"A{len(cov) + 1}"
+        aid = f"AR{len(cov) + 1}"
         cov.append({"id": aid, "area": ar["area"], "element": el, "risk": risk,
                     "source": ar.get("source", ""), "checks": ar.get("checks", []),
                     "status": "Planned", "note": "", "bugs": []})

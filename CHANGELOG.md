@@ -2,6 +2,13 @@
 
 Each release bumps `VERSION`; the installer prints the old and new version when it updates.
 
+## 1.3.1 (2026-11-30)
+- Found by running the installed skill on three real projects (This-love, Aniversary and
+  the seeded shop): coverage areas are now `AR1…` (they clashed with Accessibility bugs
+  `A1…`); `add` rejects an unknown `area`; `capture.py` can screenshot a URL that answers
+  404/500, has an `upload` step for file inputs and explains the `"mutates": false` override;
+  SKILL.md gets a command cheat sheet and notes for bugs logged before v1.3.
+
 ## 1.3.0 (2026-11-30): test like a senior QA
 - **Test plan and coverage**: `qa_lens.py plan` records coverage areas across SFDIPOT with a
   risk each; `cover` marks each Tested / Partly tested / Not tested / Blocked with a reason.

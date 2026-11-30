@@ -36,6 +36,10 @@ written by the scripts), `qa-lens.md` (report: summary, coverage, details, appen
 `python -m pip install -r "$SKILL_DIR/requirements.txt"`. On Windows set `PYTHONUTF8=1`
 before running or writing any Python that reads the JSON files (the default codepage
 crashes on Thai text), and put long Thai scripts in a file rather than a shell heredoc.
+Write browser scripts to a file with raw strings (`r"""..."""`) so `\n` in JavaScript
+survives. If there is no `qa-lens.config.json`, defaults apply; create one (see
+`config.example.json`) when the user wants staging hosts, other viewports or English output.
+Coverage areas are numbered `AR1…`, so they never clash with Accessibility bugs (`A1…`).
 `qa_lens.py add` prints the assigned code as `"id"`; a capture annotation without `code`
 gets the `--id` code. Screenshots and probes drive
 the installed Microsoft Edge (`--channel msedge`); use `--channel chrome` if Edge is missing.
@@ -45,6 +49,17 @@ command does this. Without it, run
 `powershell -NoProfile -ExecutionPolicy Bypass -File "$SKILL_DIR/install.ps1"` on Windows or
 `bash "$SKILL_DIR/install.sh"` elsewhere, and report the version change it prints. If it
 stops because files in the skill were edited, show the list and ask before `-Force`/`--force`.
+
+### Command cheat sheet (all take `--root <root>`)
+
+| Do | Command |
+|---|---|
+| Start / reuse today's run | `qa_lens.py init --base-url <url> [--new-run]` |
+| Plan areas / mark outcome | `plan --json plan.json` · `cover --id AR3 --status Tested [--bugs F1] [--set-bugs F1 F2] [--note why]` |
+| Log / change a bug | `add --json bug.json` · `update --id F1 --status Fixed --note ... [--confidence 8] [--oracle "..."] [--add-url <url>]` |
+| Bugs from before v1.3 | `check` lists `bugs_without_confidence/oracle`: backfill each with `update --confidence N --oracle "..."` |
+| Sweep / capture / deck | `probe.py` · `capture.py --id F1 [--spec s.json]` · `build_pptx.py [--update deck.pptx]` |
+| Verify | `render` then `check` |
 
 ## 1. Target and run
 

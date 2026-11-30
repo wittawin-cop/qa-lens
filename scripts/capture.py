@@ -84,7 +84,12 @@ def run_step(page, s: dict) -> None:
     act = s["action"]
     t = s.get("timeout", 15000)
     if act == "goto":
-        page.goto(s["url"], wait_until=s.get("wait_until", "load"), timeout=max(t, 30000))
+        try:
+            page.goto(s["url"], wait_until=s.get("wait_until", "load"), timeout=max(t, 30000))
+        except Exception as e:
+            # a 404/500 with no HTML body is exactly what a bug may want to show
+            if "ERR_HTTP_RESPONSE_CODE_FAILURE" not in str(e):
+                raise
     elif act == "click":
         page.click(s["selector"], timeout=t)
     elif act == "fill":
@@ -95,6 +100,8 @@ def run_step(page, s: dict) -> None:
         page.press(s.get("selector", "body"), s["key"], timeout=t)
     elif act == "hover":
         page.hover(s["selector"], timeout=t)
+    elif act == "upload":  # set a file input: {"selector": "input[type=file]", "path": "C:/x.jpg"}
+        page.set_input_files(s["selector"], s["path"], timeout=t)
     elif act == "scroll":
         page.mouse.wheel(0, s.get("dy", 600))
     elif act == "wait":
@@ -105,7 +112,7 @@ def run_step(page, s: dict) -> None:
         page.evaluate(s["script"])
     else:
         fail(f"Unknown step action {act!r}", allowed=["goto", "click", "fill", "select", "press",
-                                                      "hover", "scroll", "wait", "wait_for", "eval"])
+                                                      "hover", "scroll", "upload", "wait", "wait_for", "eval"])
 
 
 def launch(pw, channel: str, headed: bool):

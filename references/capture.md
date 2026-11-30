@@ -8,8 +8,11 @@ python "$SKILL_DIR/scripts/capture.py" --root <root> --id U1 --spec cap.json
 
 - `url`, `viewport` (`"1440x900"`), `color_scheme`, `full_page` (default false; keep it
   false when a dropdown or modal must stay open)
-- `steps`: `goto | click | fill | select | press | hover | scroll | wait | wait_for | eval`;
-  values may use `${ENV_VAR}`; `"mutates": true/false` overrides the safety filter
+- `steps`: `goto | click | fill | select | press | hover | scroll | upload | wait | wait_for | eval`;
+  values may use `${ENV_VAR}`; `upload` sets a file input (`{"action":"upload","selector":"input[type=file]","path":"C:/x.jpg"}`);
+  `"mutates": true/false` overrides the safety filter. The filter is deliberately cautious:
+  it flags `press Enter` and clicks whose selector looks like submit/save/pay/delete.
+  If a step is harmless (Enter in a search box, a tab called "Post"), mark it `"mutates": false`.
 - `annotations`: `{selector | rect:[x,y,w,h], code, label, primary}`: one **primary** box
   for this bug (solid red, navy callout); other bugs on the same screen may appear as
   secondary (dashed, faded) with their own codes

@@ -15,6 +15,6 @@
   "environment": { "browser": "Edge 131", "viewport": "1440x900", "color_scheme": "light" },
   "confidence": 9,
   "oracle": "Design system: success state uses --color-success (green); spec.md 2 tokens",
-  "area": "A2",
+  "area": "AR2",
   "notes": ""
 }
