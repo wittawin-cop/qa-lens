@@ -38,9 +38,10 @@ python -m pip install -r "$SKILL_DIR/requirements.txt"
 download is needed; use `--channel chrome`, or `python -m playwright install chromium`
 plus `--channel chromium`, if Edge is missing.
 
-**Updating the skill itself** ("update qa-lens", "อัปเดต skill"): run
-`& "$SKILL_DIR/install.ps1"` on Windows or `bash "$SKILL_DIR/install.sh"` elsewhere, and
-report the version change it prints. If it stops because files in the skill were edited,
+**Updating the skill itself** ("update qa-lens", "อัปเดต skill"): the `/qa-lens-update`
+command does this. Without it, run
+`powershell -NoProfile -ExecutionPolicy Bypass -File "$SKILL_DIR/install.ps1"` on Windows or
+`bash "$SKILL_DIR/install.sh"` elsewhere, and report the version change it prints. If it stops because files in the skill were edited,
 show the user the list and ask before rerunning with `-Force` / `--force` (that stashes
 their edits). Tell them to start a new session to load the new version.
 
@@ -197,6 +198,37 @@ The deck has a summary slide (counts by severity, run info, code table), then on
 per bug, Critical first: `code – title`, severity badge, the screenshot, its URL,
 expected/actual/fix/code; the full repro steps are in the speaker notes. Default
 includes `Open,Retest`; `--all` includes every status. Fix anything `check` reports.
+
+### Updating a deck people already use (incl. SharePoint / PowerPoint Online)
+
+When the team already works in a deck, update it instead of making a new one, so their
+comments and edits survive:
+
+```bash
+python "$SKILL_DIR/scripts/build_pptx.py" --root <root> --update "<path to deck.pptx>"
+```
+
+It matches slides by bug code and replaces only what qa-lens drew; slides, shapes,
+comments and speaker-note text people added stay. Existing bugs are refreshed (Fixed ones
+get a FIXED badge and stay), new Open bugs are inserted after the last bug slide, the
+summary is rebuilt at the front, and the original is backed up to `qa-lens/.work/`.
+
+**When the user gives a SharePoint / PowerPoint Online link**, do not open or fetch it:
+editing it directly would need their Microsoft 365 sign-in token. Use the copy OneDrive
+syncs to their disk instead:
+1. Take the file name from the link's `file=` parameter (URL-decoded).
+2. Look for it under the OneDrive folders: `$env:OneDriveCommercial`, `~/OneDrive - *`
+   (Windows), `~/Library/CloudStorage/OneDrive-*` (macOS).
+3. Found → confirm the path with the user, ask them to close the deck in PowerPoint
+   Online for a moment (a co-authoring session would make OneDrive keep two versions),
+   then run `--update` on it. OneDrive uploads the change; the link stays the same.
+4. Not found → tell them how to get it synced: open the folder in SharePoint/OneDrive on
+   the web, click **Sync** (or **Add shortcut to My files**), sign the OneDrive app in
+   with the work account, wait for the folder to appear, then ask again. Do not offer to
+   sign in for them or to automate PowerPoint Online.
+
+If the script answers that the file is open or changed on disk meanwhile, nothing was
+overwritten: tell the user, wait for them, and run it again.
 
 ## 8. Retest
 

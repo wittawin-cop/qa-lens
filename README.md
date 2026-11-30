@@ -28,7 +28,9 @@ curl -fsSL https://raw.githubusercontent.com/wittawin-cop/qa-lens/main/install.s
 Run it again any time to update. It clones into `~/.claude/skills/qa-lens` the first time,
 then fast-forwards to the latest `main`, prints the commits it pulled and the version change,
 and reinstalls the Python packages. Start a new Claude Code session afterwards.
-You can also just ask Claude: "update qa-lens" / "อัปเดต skill qa-lens".
+
+Once installed, update from inside Claude Code with **`/qa-lens-update`**
+(or just ask: "update qa-lens" / "อัปเดต skill qa-lens").
 
 - **Already installed:** `& "$HOME\.claude\skills\qa-lens\install.ps1"` or `bash ~/.claude/skills/qa-lens/install.sh`
 - **You edited the skill:** the update stops and lists your files. Add `-Force` / `--force` to stash them
@@ -55,6 +57,18 @@ so no browser download is needed. Then ask Claude Code: `/qa-lens` or "QA หน
 Codes: `F` Functional · `U` UI · `A` Accessibility · `P` Performance · `S` Security · `C` Content · `I` Improvement.
 Severity: Critical · High · Medium · Low · Suggestion.
 
+## Update a deck the team already uses (SharePoint)
+
+```bash
+python ~/.claude/skills/qa-lens/scripts/build_pptx.py --root <project> --update "<deck.pptx>"
+```
+
+Slides are matched by bug code and only what qa-lens drew is replaced: people's slides,
+shapes, comments and notes stay; fixed bugs get a FIXED badge; new bugs are added.
+For a deck on SharePoint, sync its folder with OneDrive (**Sync** or **Add shortcut to My
+files**) and point `--update` at the local file; OneDrive uploads the change and the
+PowerPoint Online link keeps working. Close the deck in PowerPoint Online while it runs.
+
 ## Safety built in
 
 - Only `localhost`, `*.localhost`, `*.test`, or hosts you list in `qa-lens.config.json` (`allowed_hosts`); redirects elsewhere stop the run.
@@ -68,6 +82,7 @@ Severity: Critical · High · Medium · Low · Suggestion.
 |---|---|
 | `SKILL.md` | The workflow Claude follows |
 | `install.ps1`, `install.sh` | Install and update |
+| `extras/qa-lens-update.md` | The `/qa-lens-update` command (the installer puts it next to the skill) |
 | `VERSION`, `CHANGELOG.md` | Release number and notes |
 | `scripts/qa_lens.py` | `init`, `add`, `update`, `render`, `check` |
 | `scripts/capture.py` | Replay steps, annotate, save `images/<CODE>.png`; `--login`, `--image` modes |

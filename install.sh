@@ -12,12 +12,14 @@ set -euo pipefail
 REPO="${QA_LENS_REPO:-https://github.com/wittawin-cop/qa-lens.git}"
 BRANCH="main"
 DIR="${HOME}/.claude/skills/qa-lens"
-FORCE=0; SKIP_DEPS=0
+FORCE=0; SKIP_DEPS=0; POST=0; from="none"
 while [ $# -gt 0 ]; do
   case "$1" in
     --force) FORCE=1 ;;
     --skip-deps) SKIP_DEPS=1 ;;
     --dir) DIR="$2"; shift ;;
+    --post-install) POST=1 ;;          # internal: handed over by an older installer
+    --from) from="$2"; shift ;;        # internal
     *) echo "unknown option: $1" >&2; exit 64 ;;
   esac
   shift
@@ -28,6 +30,7 @@ version() { [ -f "$1/VERSION" ] && tr -d '[:space:]' < "$1/VERSION" || echo unkn
 
 command -v git >/dev/null || { say "git is not installed; install it and run this again."; exit 1; }
 
+if [ "$POST" -ne 1 ]; then
 if [ -d "$DIR" ] && [ ! -d "$DIR/.git" ]; then
   # Keep a hand-made copy as a backup OUTSIDE the skills folder (two skills named qa-lens would clash).
   BACKUP_DIR="${QA_LENS_BACKUP_DIR:-${HOME}/.claude/skill-backups}"
@@ -64,6 +67,22 @@ else
     git -C "$DIR" --no-pager log --oneline "HEAD..origin/$BRANCH" | sed 's/^/    /'
     git -C "$DIR" merge --ff-only --quiet "origin/$BRANCH"
   fi
+fi
+
+# Hand the rest to the installer we just pulled, so steps added in a new version run
+# on this update, not only on the next one.
+extra=(); [ "$SKIP_DEPS" -eq 1 ] && extra+=(--skip-deps)
+exec bash "$DIR/install.sh" --post-install --from "$from" --dir "$DIR" ${extra[@]+"${extra[@]}"}
+fi
+
+# ---------------------------------------------------------------- post-install
+
+# The /qa-lens-update command is its own skill at the top level of the skills folder.
+if [ -f "$DIR/extras/qa-lens-update.md" ]; then
+  CMD_DIR="$(dirname "$DIR")/qa-lens-update"
+  mkdir -p "$CMD_DIR"
+  cp "$DIR/extras/qa-lens-update.md" "$CMD_DIR/SKILL.md"
+  say "Command /qa-lens-update is installed ($CMD_DIR)"
 fi
 
 if [ "$SKIP_DEPS" -ne 1 ]; then

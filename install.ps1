@@ -18,7 +18,10 @@ param(
   [string]$Dir = (Join-Path $HOME ".claude\skills\qa-lens"),
   [string]$Repo = "https://github.com/wittawin-cop/qa-lens.git",
   [string]$Branch = "main",
-  [string]$BackupDir = (Join-Path $HOME ".claude\skill-backups")
+  [string]$BackupDir = (Join-Path $HOME ".claude\skill-backups"),
+  # internal: set when an older installer hands the post-install steps to this one
+  [switch]$PostInstall,
+  [string]$FromVersion = "none"
 )
 # Note: this script uses `return`, never `exit`, because `irm ... | iex` runs it inside
 # the user's own shell and `exit` would close their window.
@@ -41,6 +44,7 @@ if (-not (Get-Command git.exe -ErrorAction SilentlyContinue)) {
   return
 }
 
+if (-not $PostInstall) {
 $isRepo = Test-Path (Join-Path $Dir ".git")
 
 if ((Test-Path $Dir) -and -not $isRepo) {
@@ -80,6 +84,28 @@ if (-not (Test-Path $Dir)) {
     & git.exe -C $Dir --no-pager log --oneline "HEAD..origin/$Branch" | ForEach-Object { Write-Host "    $_" }
     Invoke-QaLensGit -C $Dir merge --ff-only --quiet "origin/$Branch"
   }
+}
+
+# Hand the rest to the installer we just pulled. PowerShell has already loaded THIS
+# (possibly older) script into memory, so steps added in the new version would otherwise
+# only run on the next update. Run as a script block: no execution-policy prompt.
+$newInstaller = Join-Path $Dir "install.ps1"
+& ([scriptblock]::Create((Get-Content $newInstaller -Raw -Encoding UTF8))) -PostInstall -FromVersion $from `
+  -Dir $Dir -Repo $Repo -Branch $Branch -BackupDir $BackupDir -SkipDeps:$SkipDeps
+return
+}
+
+# ---------------------------------------------------------------- post-install
+$from = $FromVersion
+
+# The /qa-lens-update command is its own skill and must sit at the top level of the
+# skills folder (next to qa-lens), so it is written there on every install/update.
+$cmdSrc = Join-Path $Dir "extras\qa-lens-update.md"
+if (Test-Path $cmdSrc) {
+  $cmdDir = Join-Path (Split-Path $Dir) "qa-lens-update"
+  New-Item -ItemType Directory -Force $cmdDir | Out-Null
+  Copy-Item $cmdSrc (Join-Path $cmdDir "SKILL.md") -Force
+  Write-QaLens "Command /qa-lens-update is installed ($cmdDir)"
 }
 
 if (-not $SkipDeps) {
