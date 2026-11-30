@@ -186,9 +186,14 @@ without confidence or oracle, SFDIPOT elements absent from the plan.
 
 ## 11. Retest
 
-`init`, then for each Open/Retest bug `capture.py --root <root> --id <CODE>` (replays
-`specs/<CODE>.json`) and look. Fixed → `update --id <CODE> --status Fixed --note "fixed in <run>"`;
-still broken → keep it Open. Update the coverage areas you re-ran. Render, deck, check.
+`qa-lens.md` opens with a **Fix checklist**. Whoever fixes a bug (often an AI coding
+agent) ticks its box; the next render turns that bug into **Retest** (waiting for QA). So
+`render` first, then retest the `Retest` bugs before the `Open` ones: `capture.py --root <root>
+--id <CODE>` replays `specs/<CODE>.json` (API bugs: rerun their `repro_curl` with `apitest.py send`).
+Passes → `update --id <CODE> --status Fixed --note "verified in <run>"` (✅ in the checklist);
+still broken → `update --id <CODE> --status Open --note "retest <run>: <what still happens>"`
+(the box unticks and says the retest failed). Update the coverage areas you re-ran.
+Render, deck, check.
 
 ## 12. Finish
 

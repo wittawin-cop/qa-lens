@@ -2,6 +2,13 @@
 
 Each release bumps `VERSION`; the installer prints the old and new version when it updates.
 
+## 1.4.1 (2026-12-01)
+- `qa-lens.md` opens with a **Fix checklist**: one checkbox per bug. Whoever fixes a bug
+  (a developer or an AI coding agent) ticks its box; the next render keeps the tick and
+  moves the bug to Retest ("waiting for QA retest"). QA retest marks it verified (✅,
+  struck through) or reopens it ("retest failed"); a reopened bug's old tick does not flip
+  it back. Retest now checks the ticked bugs first.
+
 ## 1.4.0 (2026-11-30): roles, flows and attacker thinking
 Prompted by a side-by-side with a manual run that found more serious bugs by logging in as
 every role and changing real (test) data. qa-lens had confused "never edit code" with

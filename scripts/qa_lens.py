@@ -461,8 +461,63 @@ def sort_key(b: dict):
     return (SEVERITIES.index(b["severity"]), b["id"][0], num)
 
 
+WAITING, VERIFIED, CLOSED = "⏳ รอ QA ตรวจซ้ำ", "✅ QA ยืนยันแล้ว", "⛔"
+TICK = __import__("re").compile(r"^\s*- \[[xX]\]\s+(?:~~)?\*\*([A-Z]+\d+)\*\*(.*)$")
+
+
+def read_back_ticks(path: Path, data: dict) -> list[str]:
+    """Boxes ticked in qa-lens.md by whoever fixed a bug (a developer or an AI agent).
+
+    Only a NEW tick counts: a line the renderer itself wrote as ticked carries the waiting /
+    verified / closed marker, so a bug QA reopened is not flipped back by its old line.
+    A new tick on an Open bug makes it Retest (fixed, waiting for QA)."""
+    if not path.exists():
+        return []
+    changed = []
+    by_id = {b["id"]: b for b in data["bugs"]}
+    for line in path.read_text(encoding="utf-8").splitlines():
+        m = TICK.match(line)
+        if not m or any(mark in m.group(2) for mark in (WAITING, VERIFIED, CLOSED)):
+            continue
+        b = by_id.get(m.group(1))
+        if b and b["status"] == "Open":
+            b["status"] = "Retest"
+            b["history"].append({"date": now(), "event": "ticked as fixed in qa-lens.md → Retest",
+                                 "run": data["runs"][-1]["id"] if data["runs"] else ""})
+            changed.append(b["id"])
+    return changed
+
+
+def checklist(bugs: list[dict]) -> str:
+    def line(b):
+        head = f"**{b['id']}** {SEVERITY_ICON[b['severity']]} {b['severity']} · {_cell(b['title'])}"
+        where = f" · `{b['code_location']}`" if b.get("code_location") else ""
+        link = f" · [details](#{b['id'].lower()})"
+        if b["status"] == "Open":
+            reopened = any("Retest" in h.get("event", "") for h in b.get("history", []))
+            again = " · ↩ retest ไม่ผ่าน ดู notes ใน details" if reopened else ""
+            return f"- [ ] {head}{where}{again}{link}"
+        if b["status"] == "Retest":
+            return f"- [x] {head}{where} · {WAITING}{link}"
+        if b["status"] == "Fixed":
+            return f"- [x] ~~{head}~~ · {VERIFIED}{link}"
+        return f"- [x] ~~{head}~~ · {CLOSED} {b['status']}{link}"
+    order = {"Open": 0, "Retest": 1, "Fixed": 2}
+    rows = sorted(bugs, key=lambda b: (order.get(b["status"], 3), sort_key(b)))
+    if not rows:
+        return "_No bugs logged yet._"
+    todo = sum(1 for b in bugs if b["status"] == "Open")
+    wait = sum(1 for b in bugs if b["status"] == "Retest")
+    done = len(bugs) - todo - wait
+    return (f"**{todo}** to fix · **{wait}** waiting for QA retest · **{done}** closed\n\n"
+            + "\n".join(line(b) for b in rows))
+
+
 def render(root: Path, data: dict) -> Path:
     od = out_dir(root)
+    ticked = read_back_ticks(od / "qa-lens.md", data)
+    if ticked:
+        save_store(root, data)
     main_tpl = (TEMPLATES / "qa-lens.md").read_text(encoding="utf-8")
     bug_tpl = (TEMPLATES / "bug-entry.md").read_text(encoding="utf-8")
     every = sorted(data["bugs"], key=sort_key)
@@ -530,7 +585,7 @@ def render(root: Path, data: dict) -> Path:
 
     md = _fill(main_tpl, {
         "project": data["project"], "updated": now(), "severity_counts": counts,
-        "coverage": coverage, "appendix": appendix,
+        "coverage": coverage, "appendix": appendix, "checklist": checklist(bugs),
         "test_data": ("_None recorded._" if not data.get("test_data") else
                       "Created by qa-lens (named `QA-…`), kept for inspection; remove when done.\n\n"
                       "| Run | What | Role | Where |\n|---|---|---|---|\n"
