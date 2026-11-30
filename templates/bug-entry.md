@@ -6,6 +6,9 @@
 | **Severity** | {{severity}} |
 | **Category** | {{category}} |
 | **Status** | {{status}} |
+| **Confidence** | {{confidence}} |
+| **Why it is a bug** | {{oracle}} |
+| **Coverage area** | {{area}} |
 | **Page** | {{page}} |
 | **URL** | {{urls}} |
 | **Environment** | {{environment}} |

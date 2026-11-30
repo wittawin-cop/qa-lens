@@ -7,9 +7,13 @@
 
 {{severity_counts}}
 
-| ID | Title | Severity | Category | Status | Page | Evidence |
-|---|---|---|---|---|---|---|
+| ID | Title | Severity | Category | Status | Confidence | Page | Evidence |
+|---|---|---|---|---|---|---|---|
 {{summary_table}}
+
+## Coverage (what was and was not tested)
+
+{{coverage}}
 
 ### Severity guide
 
@@ -22,6 +26,7 @@
 | ⚪ Suggestion | Improvement idea, not a defect |
 
 Code prefixes: `F` Functional · `U` UI/Visual · `A` Accessibility · `P` Performance · `S` Security · `C` Content · `I` Improvement
+Confidence: 9-10 verified in code and reproduced · 7-8 reproduced, cause likely · 5-6 plausible, could be wrong · below 5 → appendix
 
 ## Test runs
 
@@ -34,3 +39,7 @@ Code prefixes: `F` Functional · `U` UI/Visual · `A` Accessibility · `P` Perfo
 ## Bug details
 
 {{bug_sections}}
+
+## Appendix: low-confidence observations
+
+{{appendix}}

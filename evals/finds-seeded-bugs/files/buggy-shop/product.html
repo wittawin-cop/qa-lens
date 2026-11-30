@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Product · QA Tee Shop</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="top"><a class="logo" href="/index.html">QA Tee Shop</a><a href="/checkout.html">Cart</a></header>
+  <main>
+    <img id="img" width="320" height="320" alt="">
+    <h1 id="name"></h1>
+    <p id="price" class="price"></p>
+    <form id="add">
+      <label for="qty">Quantity</label>
+      <input id="qty" type="number" value="1">
+      <button class="primary" type="submit">Add to cart</button>
+    </form>
+    <p id="msg" role="status"></p>
+  </main>
+  <script src="config.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

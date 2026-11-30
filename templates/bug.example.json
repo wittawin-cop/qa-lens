@@ -13,5 +13,8 @@
   "code_location": "src/components/booking/RecurringToggle.tsx:42",
   "suggested_fix": "ใช้ token สี success (เช่น --color-success) แทน --color-primary ตอน checked",
   "environment": { "browser": "Edge 131", "viewport": "1440x900", "color_scheme": "light" },
+  "confidence": 9,
+  "oracle": "Design system: success state uses --color-success (green); spec.md 2 tokens",
+  "area": "A2",
   "notes": ""
 }

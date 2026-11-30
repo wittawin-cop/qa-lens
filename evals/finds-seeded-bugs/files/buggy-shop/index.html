@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>QA Tee Shop</title>
+  <meta name="description" content="Three simple T-shirts.">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="top">
+    <a class="logo" href="/index.html">QA Tee Shop</a>
+    <a href="/about.html">About us</a>
+    <button class="cart" onclick="location.href='/checkout.html'"><svg width="20" height="20" viewBox="0 0 20 20"><circle cx="7" cy="17" r="2"/><circle cx="15" cy="17" r="2"/><path d="M1 1h3l3 11h10l2-7H5" fill="none" stroke="#000"/></svg><span id="count">0</span></button>
+  </header>
+  <div id="promo-slot"></div>
+  <main>
+    <h1>T-shirts</h1>
+    <input id="q" type="search" placeholder="Search">
+    <div class="banner">Free shipping on orders over ฿1,000 — this week only, while stocks last!</div>
+    <div id="grid" class="grid"></div>
+  </main>
+  <script src="config.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

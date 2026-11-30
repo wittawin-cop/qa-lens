@@ -23,6 +23,28 @@ CATEGORIES = {
     "Security": "S", "Content": "C", "Improvement": "I",
 }
 STATUSES = ["Open", "Retest", "Fixed", "Won't fix", "Duplicate"]
+LOW_CONFIDENCE = 5  # below this a finding goes to the appendix, not the report body or deck
+# SFDIPOT (Heuristic Test Strategy Model): the product elements a test plan should cover
+ELEMENTS = ["Structure", "Function", "Data", "Interfaces", "Platform", "Operations", "Time"]
+RISKS = ["High", "Medium", "Low"]
+COVERAGE_STATUSES = ["Planned", "Tested", "Partly tested", "Not tested", "Blocked"]
+COVERAGE_ICON = {"Planned": "⬜", "Tested": "✅", "Partly tested": "🟨", "Not tested": "⬜", "Blocked": "⛔"}
+
+
+def is_low_confidence(b: dict) -> bool:
+    c = b.get("confidence")
+    return isinstance(c, int) and c < LOW_CONFIDENCE
+
+
+def _confidence(v) -> int:
+    try:
+        c = int(v)
+    except (TypeError, ValueError):
+        c = 0
+    if not 1 <= c <= 10:
+        fail("confidence must be a whole number 1-10 (10 = verified in code and reproduced twice; "
+             "5-6 = plausible, could be wrong; below 5 goes to the appendix)")
+    return c
 
 
 def out(obj) -> None:
@@ -150,6 +172,11 @@ def cmd_add(a) -> None:
     for f in ("title", "page"):
         if not bug.get(f):
             fail(f"Missing required field: {f}")
+    confidence = _confidence(bug.get("confidence"))
+    oracle = str(bug.get("oracle", "")).strip()
+    if sev != "Suggestion" and not oracle:
+        fail("Missing 'oracle': say how you know this is wrong, e.g. 'spec.md 3.1 says ...', "
+             "'WCAG 2.2 1.4.3 contrast 4.5:1', 'other pages do X', 'console error'.")
     prefix = CATEGORIES[cat]
     n = data["counters"].get(prefix, 0) + 1
     data["counters"][prefix] = n
@@ -163,14 +190,19 @@ def cmd_add(a) -> None:
         "code_location": bug.get("code_location", ""),
         "suggested_fix": bug.get("suggested_fix", ""),
         "environment": bug.get("environment", {}), "notes": bug.get("notes", ""),
+        "confidence": confidence, "oracle": oracle, "area": bug.get("area", ""),
         "image": f"images/{bid}.png",
         "found_run": data["runs"][-1]["id"] if data["runs"] else "",
         "history": [{"date": now(), "event": "created"}],
     }
     data["bugs"].append(record)
+    for area in data.get("coverage", []):  # link the bug to its coverage area
+        if record["area"] and area["id"] == record["area"] and bid not in area["bugs"]:
+            area["bugs"].append(bid)
     save_store(root, data)
     render(root, data)
-    out({"ok": True, "id": bid, "image_path": str(out_dir(root) / record["image"])})
+    out({"ok": True, "id": bid, "image_path": str(out_dir(root) / record["image"]),
+         "appendix_only": is_low_confidence(record)})
 
 
 def cmd_update(a) -> None:
@@ -191,6 +223,12 @@ def cmd_update(a) -> None:
             fail(f"Unknown severity {a.severity!r}", allowed=SEVERITIES)
         bug["severity"] = sev
         changes.append(f"severity → {sev}")
+    if a.confidence is not None:
+        bug["confidence"] = _confidence(a.confidence)
+        changes.append(f"confidence → {bug['confidence']}")
+    if a.oracle:
+        bug["oracle"] = a.oracle
+        changes.append("oracle")
     if a.add_url and a.add_url not in bug["urls"]:
         bug["urls"].append(a.add_url)
         changes.append(f"url + {a.add_url}")
@@ -203,7 +241,7 @@ def cmd_update(a) -> None:
             if k in ("id", "image", "history", "found_run", "category"):
                 fail(f"Field {k!r} cannot be set (the code prefix depends on the category; "
                      "for a wrong category mark this bug Duplicate and add a new one)")
-            if k in ("status", "severity"):
+            if k in ("status", "severity", "confidence", "oracle"):
                 fail(f"Use --{k} for {k!r} so the value is validated")
             bug[k] = json.loads(v) if v[:1] in "[{" else v
             changes.append(k)
@@ -212,6 +250,60 @@ def cmd_update(a) -> None:
     save_store(root, data)
     render(root, data)
     out({"ok": True, "id": bug["id"], "changes": changes})
+
+
+def cmd_plan(a) -> None:
+    """Set the test plan: coverage areas (merged by id, new ones numbered A1, A2, ...)."""
+    root, _ = resolve_root(a.root)
+    data = load_store(root)
+    plan = json.loads(Path(a.json).read_text(encoding="utf-8")) if a.json else json.loads(a.data)
+    areas = plan.get("areas", plan) if isinstance(plan, dict) else plan
+    cov = data.setdefault("coverage", [])
+    if isinstance(plan, dict) and plan.get("sources"):
+        data["plan_sources"] = plan["sources"]
+    added = []
+    for ar in areas:
+        if not ar.get("area"):
+            fail("Each area needs 'area' (what is tested, e.g. 'Search by template number')")
+        el = ar.get("element", "Function")
+        if el not in ELEMENTS:
+            fail(f"Unknown element {el!r}", allowed=ELEMENTS)
+        risk = ar.get("risk", "Medium")
+        if risk not in RISKS:
+            fail(f"Unknown risk {risk!r}", allowed=RISKS)
+        existing = next((c for c in cov if c["id"] == ar.get("id") or c["area"] == ar["area"]), None)
+        if existing:
+            existing.update({k: ar[k] for k in ("element", "risk", "source", "checks") if k in ar})
+            continue
+        aid = f"A{len(cov) + 1}"
+        cov.append({"id": aid, "area": ar["area"], "element": el, "risk": risk,
+                    "source": ar.get("source", ""), "checks": ar.get("checks", []),
+                    "status": "Planned", "note": "", "bugs": []})
+        added.append(aid)
+    save_store(root, data)
+    render(root, data)
+    out({"ok": True, "added": added, "areas": len(cov),
+         "missing_elements": [e for e in ELEMENTS if not any(c["element"] == e for c in cov)]})
+
+
+def cmd_cover(a) -> None:
+    """Record what happened to one coverage area."""
+    root, _ = resolve_root(a.root)
+    data = load_store(root)
+    area = next((c for c in data.get("coverage", []) if c["id"].upper() == a.id.upper()), None)
+    if not area:
+        fail(f"No coverage area {a.id}", known=[c["id"] for c in data.get("coverage", [])])
+    if a.status not in COVERAGE_STATUSES:
+        fail(f"Unknown status {a.status!r}", allowed=COVERAGE_STATUSES)
+    if a.status in ("Not tested", "Blocked", "Partly tested") and not a.note:
+        fail("Say why in --note (e.g. 'needs LINE login', 'payment uses a real provider').")
+    area["status"], area["note"] = a.status, a.note or area.get("note", "")
+    for bid in a.bugs or []:
+        if bid not in area["bugs"]:
+            area["bugs"].append(bid)
+    save_store(root, data)
+    render(root, data)
+    out({"ok": True, "id": area["id"], "status": area["status"]})
 
 
 def cmd_render(a) -> None:
@@ -225,19 +317,29 @@ def cmd_check(a) -> None:
     data = load_store(root)
     od = out_dir(root)
     ids = {b["id"] for b in data["bugs"]}
-    missing = [b["id"] for b in data["bugs"]
+    # low-confidence observations live in the appendix: no image, section or spec needed
+    main = [b for b in data["bugs"] if not is_low_confidence(b)]
+    missing = [b["id"] for b in main
                if b["status"] in ("Open", "Retest") and not (od / b["image"]).exists()]
     orphans = sorted(p.stem for p in (od / "images").glob("*.png") if p.stem not in ids)
     md = (od / "qa-lens.md").read_text(encoding="utf-8") if (od / "qa-lens.md").exists() else ""
-    not_in_md = [i for i in ids if f"### {i}:" not in md]
-    no_repro = [b["id"] for b in data["bugs"]
+    not_in_md = [b["id"] for b in main if f"### {b['id']}:" not in md]
+    no_repro = [b["id"] for b in main
                 if b["category"] == "Functional" and not b["steps"]]
-    no_spec = [b["id"] for b in data["bugs"] if b["status"] in ("Open", "Retest")
+    no_spec = [b["id"] for b in main if b["status"] in ("Open", "Retest")
                and not (od / "specs" / f"{b['id']}.json").exists()]
-    ok = not (missing or orphans or not_in_md)
+    no_conf = [b["id"] for b in data["bugs"] if b.get("confidence") is None]
+    no_oracle = [b["id"] for b in data["bugs"] if b["severity"] != "Suggestion" and not b.get("oracle")]
+    cov = data.get("coverage", [])
+    unfinished = [c["id"] for c in cov if c["status"] == "Planned"]
+    ok = not (missing or orphans or not_in_md or not cov or unfinished)
     out({"ok": ok, "bugs": len(ids), "missing_images": missing, "orphan_images": orphans,
          "missing_in_md": not_in_md, "functional_without_steps": no_repro,
-         "open_without_saved_spec (retest cannot replay)": no_spec})
+         "open_without_saved_spec (retest cannot replay)": no_spec,
+         "no_test_plan (run qa_lens.py plan)": not cov,
+         "coverage_areas_still_planned (mark each with qa_lens.py cover)": unfinished,
+         "bugs_without_confidence": no_conf, "bugs_without_oracle": no_oracle,
+         "sfdipot_elements_not_in_plan": [e for e in ELEMENTS if cov and not any(c["element"] == e for c in cov)]})
 
 
 # ---------------------------------------------------------------- rendering
@@ -261,16 +363,44 @@ def render(root: Path, data: dict) -> Path:
     od = out_dir(root)
     main_tpl = (TEMPLATES / "qa-lens.md").read_text(encoding="utf-8")
     bug_tpl = (TEMPLATES / "bug-entry.md").read_text(encoding="utf-8")
-    bugs = sorted(data["bugs"], key=sort_key)
+    every = sorted(data["bugs"], key=sort_key)
+    low = [b for b in every if is_low_confidence(b)]
+    bugs = [b for b in every if not is_low_confidence(b)]
     open_bugs = [b for b in bugs if b["status"] in ("Open", "Retest")]
 
     counts = " · ".join(f"{SEVERITY_ICON[s]} **{s}** {sum(1 for b in open_bugs if b['severity'] == s)}"
                         for s in SEVERITIES)
     counts += f"  \nOpen/Retest: **{len(open_bugs)}** of {len(bugs)} total"
+    if low:
+        counts += f" · {len(low)} low-confidence observation(s) in the appendix"
 
+    conf = lambda b: f"{b['confidence']}/10" if b.get("confidence") else "-"  # noqa: E731
     rows = [f"| [{b['id']}](#{b['id'].lower()}) | {_cell(b['title'])} | "
             f"{SEVERITY_ICON[b['severity']]} {b['severity']} | {b['category']} | {b['status']} | "
-            f"{_cell(b['page'])} | [{b['id']}.png]({b['image']}) |" for b in bugs]
+            f"{conf(b)} | {_cell(b['page'])} | [{b['id']}.png]({b['image']}) |" for b in bugs]
+
+    cov = data.get("coverage", [])
+    if cov:
+        done = sum(1 for c in cov if c["status"] in ("Tested", "Partly tested"))
+        cov_rows = [f"| {c['id']} | {COVERAGE_ICON.get(c['status'], '')} {c['status']} | {_cell(c['area'])} | "
+                    f"{c['element']} | {c['risk']} | {', '.join(c['bugs']) or '-'} | {_cell(c.get('note') or '-')} |"
+                    for c in cov]
+        gaps = [c for c in cov if c["status"] in ("Not tested", "Blocked", "Planned")]
+        coverage = (f"Tested **{done} of {len(cov)}** planned areas"
+                    + (f" · sources: {_cell(', '.join(data.get('plan_sources', [])))}" if data.get("plan_sources") else "")
+                    + "\n\n| Area | Status | What | Element | Risk | Bugs | Note |\n|---|---|---|---|---|---|---|\n"
+                    + "\n".join(cov_rows))
+        if gaps:
+            coverage += "\n\n**Not covered in this run:** " + "; ".join(
+                f"{c['id']} {_cell(c['area'])} ({_cell(c.get('note') or c['status'])})" for c in gaps)
+    else:
+        coverage = "_No test plan recorded for this report._"
+
+    appendix = ("_None._" if not low else
+                "Findings with confidence below 5/10: worth a look, not confirmed enough to assign.\n\n"
+                "| ID | Observation | Confidence | Why unsure / how to confirm |\n|---|---|---|---|\n"
+                + "\n".join(f"| {b['id']} | {_cell(b['title'])} | {b['confidence']}/10 | "
+                            f"{_cell(b.get('notes') or b.get('oracle') or '-')} |" for b in low))
     runs = [f"| {r['id']} | {r['date']} | {_cell(r['base_url'])} | {_cell(r['env'])} |"
             for r in data["runs"]]
 
@@ -289,11 +419,14 @@ def render(root: Path, data: dict) -> Path:
             "expected": b["expected"] or "-", "actual": b["actual"] or "-",
             "suggested_fix": b["suggested_fix"] or "-", "image": b["image"],
             "notes": f"**Notes:** {b['notes']}" if b["notes"] else "",
+            "confidence": conf(b), "oracle": _cell(b.get("oracle") or "-"),
+            "area": b.get("area") or "-",
         }))
 
     md = _fill(main_tpl, {
         "project": data["project"], "updated": now(), "severity_counts": counts,
-        "summary_table": "\n".join(rows) or "| - | No bugs logged yet | | | | | |",
+        "coverage": coverage, "appendix": appendix,
+        "summary_table": "\n".join(rows) or "| - | No bugs logged yet | | | | | | |",
         "runs_table": "\n".join(runs) or "| - | | | |",
         "bug_sections": "\n".join(sections) or "_No bugs logged yet._",
     })
@@ -323,7 +456,19 @@ def main() -> None:
     s.add_argument("--root"); s.add_argument("--id", required=True)
     s.add_argument("--status"); s.add_argument("--severity"); s.add_argument("--add-url")
     s.add_argument("--note"); s.add_argument("--set", nargs="*", help="field=value ...")
+    s.add_argument("--confidence", type=int); s.add_argument("--oracle")
     s.set_defaults(fn=cmd_update)
+
+    s = sub.add_parser("plan", help="set the test plan (coverage areas)")
+    s.add_argument("--root"); g = s.add_mutually_exclusive_group(required=True)
+    g.add_argument("--json", help="path to a plan JSON file"); g.add_argument("--data", help="inline JSON")
+    s.set_defaults(fn=cmd_plan)
+
+    s = sub.add_parser("cover", help="record the outcome of one coverage area")
+    s.add_argument("--root"); s.add_argument("--id", required=True)
+    s.add_argument("--status", required=True, help=" | ".join(COVERAGE_STATUSES))
+    s.add_argument("--note"); s.add_argument("--bugs", nargs="*")
+    s.set_defaults(fn=cmd_cover)
 
     s = sub.add_parser("render", help="rewrite qa-lens.md"); s.add_argument("--root")
     s.set_defaults(fn=cmd_render)

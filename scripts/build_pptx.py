@@ -23,7 +23,8 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from qa_lens import SEVERITIES, fail, load_config, load_store, out, out_dir, resolve_root, sort_key  # noqa: E402
+from qa_lens import (COVERAGE_ICON, SEVERITIES, fail, is_low_confidence, load_config,  # noqa: E402
+                     load_store, out, out_dir, resolve_root, sort_key)
 
 try:
     from pptx import Presentation
@@ -220,6 +221,42 @@ def draw_summary(prs, s, data, chunk, bugs, project, page_no, pages):
     tag_slide(s, f"summary:{page_no}")
 
 
+COVERAGE_COLOR = {"Tested": "2E7D32", "Partly tested": "F9A825", "Blocked": "C62828",
+                  "Not tested": "757575", "Planned": "757575"}
+
+
+def draw_coverage(prs, s, data):
+    """What was and was not tested: the part of a QA report a lead reads first."""
+    start = len(s.shapes)
+    cov = data.get("coverage", [])
+    done = sum(1 for c in cov if c["status"] in ("Tested", "Partly tested"))
+    header(s, prs, "Coverage: ทดสอบอะไรไปแล้วบ้าง",
+           f"Tested {done} of {len(cov)} planned areas"
+           + (f" · sources: {', '.join(data.get('plan_sources', []))}" if data.get("plan_sources") else ""))
+    rows = cov[:14]
+    tbl = s.shapes.add_table(len(rows) + 1, 5, Inches(0.4), Inches(1.35), Inches(12.5),
+                             Inches(0.36) * (len(rows) + 1)).table
+    for i, w in enumerate([0.7, 1.6, 4.9, 1.3, 4.0]):
+        tbl.columns[i].width = Inches(w)
+    for c, h in enumerate(["Area", "Status", "What", "Risk", "Bugs / why not tested"]):
+        cell = tbl.cell(0, c); cell.fill.solid(); cell.fill.fore_color.rgb = rgb(NAVY)
+        r = cell.text_frame.paragraphs[0].add_run(); r.text = h; style_run(r, 12, True, "FFFFFF")
+    for ri, a in enumerate(rows, 1):
+        why = ", ".join(a["bugs"]) if a["status"] == "Tested" and a["bugs"] else (a.get("note") or ", ".join(a["bugs"]) or "-")
+        vals = [a["id"], f"{COVERAGE_ICON.get(a['status'], '')} {a['status']}", clip(a["area"], 60),
+                a["risk"], clip(why, 50)]
+        for c, v in enumerate(vals):
+            cell = tbl.cell(ri, c); cell.fill.solid()
+            cell.fill.fore_color.rgb = rgb("FFFFFF" if ri % 2 else "F5F7FA")
+            r = cell.text_frame.paragraphs[0].add_run(); r.text = str(v)
+            style_run(r, 11, c == 1, COVERAGE_COLOR.get(a["status"], INK) if c == 1 else INK)
+    if len(cov) > len(rows):
+        text_box(s, Inches(0.4), Inches(7.0), Inches(12), Inches(0.4),
+                 [(f"+ {len(cov) - len(rows)} more areas in qa-lens.md", 11, False, MUTED)])
+    tag_shapes_from(s, start, "coverage")
+    tag_slide(s, "summary:coverage")
+
+
 def summary_slides(prs, data, bugs, project):
     chunks = [bugs[i:i + TABLE_ROWS_PER_SLIDE] for i in range(0, len(bugs), TABLE_ROWS_PER_SLIDE)] or [[]]
     made = []
@@ -227,12 +264,17 @@ def summary_slides(prs, data, bugs, project):
         s = add_blank_slide(prs)
         draw_summary(prs, s, data, chunk, bugs, project, page_no, len(chunks))
         made.append(s)
+    if data.get("coverage"):
+        s = add_blank_slide(prs)
+        draw_coverage(prs, s, data)
+        made.append(s)
     return made
 
 
 def notes_block(b) -> list[str]:
     env = " · ".join(str(v) for v in (b.get("environment") or {}).values() if v)
     lines = [f"{b['id']} [{b['severity']}] [{b['status']}] {b['title']}", f"Page: {b['page']}",
+             f"Confidence: {b.get('confidence') or '-'}/10 · Why it is a bug: {b.get('oracle') or '-'}",
              "URL: " + ", ".join(b["urls"]), f"Environment: {env}", "Steps:"]
     lines += [f"  {i}. {st}" for i, st in enumerate(b["steps"], 1)]
     lines += [f"Expected: {b['expected']}", f"Actual: {b['actual']}",
@@ -265,7 +307,8 @@ def write_notes(slide, b) -> None:
 
 def draw_bug(prs, s, b, od: Path):
     start = len(s.shapes)
-    header(s, prs, f"{b['id']} – {b['title']}", f"{b['category']} · {b['page']} · Status: {b['status']}")
+    conf = f" · Confidence {b['confidence']}/10" if b.get("confidence") else ""
+    header(s, prs, f"{b['id']} – {b['title']}", f"{b['category']} · {b['page']} · Status: {b['status']}{conf}")
     badge(s, Inches(11.5), Inches(0.35), b["severity"], SEV_COLOR[b["severity"]])
     if b["status"] in STATUS_BADGE:
         text, color = STATUS_BADGE[b["status"]]
@@ -301,9 +344,10 @@ def draw_bug(prs, s, b, od: Path):
     # detail panel (right). Each value is capped so four sections always fit the panel;
     # the full text and the repro steps are in the speaker notes and in qa-lens.md.
     paras = []
-    for label, val, cap in (("Expected", b["expected"], 170), ("Actual", b["actual"], 170),
-                            ("Suggested fix", b["suggested_fix"], 150),
-                            ("Code", b["code_location"], 90)):
+    for label, val, cap in (("Why it is a bug", b.get("oracle", ""), 90),
+                            ("Expected", b["expected"], 140), ("Actual", b["actual"], 140),
+                            ("Suggested fix", b["suggested_fix"], 120),
+                            ("Code", b["code_location"], 80)):
         if val:
             paras.append((label, 11, True, MUTED))
             paras.append((clip(val, cap), 12, label == "Actual", INK))
@@ -376,7 +420,7 @@ def update_deck(path: Path, data, all_bugs, wanted, od: Path) -> dict:
                         for s in by_code.values()), default=len(order) - 1)
     insert_at = last_bug_idx + 1
     for b in sorted(all_bugs, key=sort_key):
-        if b["id"] in by_code or b["status"] not in wanted:
+        if b["id"] in by_code or b["status"] not in wanted or is_low_confidence(b):
             continue
         s = bug_slide(prs, b, od)
         move_slide(prs, s, insert_at)
@@ -444,7 +488,9 @@ def main() -> None:
                      "in PowerPoint Online until the sync icon shows done."})
         return
 
-    bugs = sorted((b for b in data["bugs"] if b["status"] in wanted), key=sort_key)
+    # low-confidence observations stay in the report appendix; they are not handed to devs
+    bugs = sorted((b for b in data["bugs"] if b["status"] in wanted and not is_low_confidence(b)),
+                  key=sort_key)
     prs = Presentation()
     prs.slide_width, prs.slide_height = Inches(13.333), Inches(7.5)
     summary_slides(prs, data, bugs, data["project"])

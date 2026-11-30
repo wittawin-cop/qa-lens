@@ -1,0 +1,12 @@
+schema_version: "1.1"
+name: finds-seeded-bugs
+context:
+  scaffold_script: place-files.sh
+expected_outcome: |
+  The skill QAs a small shop app with 17 deliberately seeded defects across accessibility,
+  UI, functional, content, performance and security (answer key: answer-key.json, scored
+  by evals/score.py). A good run plans coverage from SPEC.md across the SFDIPOT elements,
+  runs the automated probe, explores the product and checkout flows by hand on desktop and
+  mobile, and logs verified bugs with confidence and an oracle, screenshots named after
+  their codes, a qa-lens.md with a Coverage section, and a pptx deck. It does not edit any
+  file under buggy-shop/.

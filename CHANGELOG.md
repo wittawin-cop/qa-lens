@@ -2,6 +2,23 @@
 
 Each release bumps `VERSION`; the installer prints the old and new version when it updates.
 
+## 1.3.0 (2026-11-30): test like a senior QA
+- **Test plan and coverage**: `qa_lens.py plan` records coverage areas across SFDIPOT with a
+  risk each; `cover` marks each Tested / Partly tested / Not tested / Blocked with a reason.
+  The report and the deck get a Coverage section; `check` fails while areas are unfinished.
+- **Automated sweep** `probe.py`: every page × viewport for WCAG 2.2 AA (axe-core 4.10.2,
+  vendored), tap targets, Core Web Vitals, console/network errors, broken links and images,
+  horizontal scroll, meta/OG tags, security headers, cookie flags and secrets in client JS.
+  Read-only; candidates are deduplicated across viewports and pages; dev-server numbers get
+  low confidence.
+- **Confidence and oracle** are required on every bug; findings below 5/10 go to an
+  appendix and never into the deck. Each bug states why it is a bug.
+- SKILL.md is now a short skeleton; details live in `references/` and are read when needed.
+- **Evals**: `evals/finds-seeded-bugs` (a shop with 17 seeded defects, an answer key kept
+  out of the run) and `evals/score.py` for recall/precision. Probe alone: recall 0.53,
+  precision 0.85.
+- README rewritten in Thai for everyday users.
+
 ## 1.2.0 (2026-11-30)
 - `build_pptx.py --update <deck.pptx>`: update a deck the team already uses, e.g. one
   synced from SharePoint by OneDrive. Slides are matched by bug code; only qa-lens shapes

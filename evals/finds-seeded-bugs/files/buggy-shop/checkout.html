@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Checkout · QA Tee Shop</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="top"><a class="logo" href="/index.html">QA Tee Shop</a></header>
+  <main>
+    <h1>Checkout</h1>
+    <ul id="lines"></ul>
+    <p>Total: <strong id="total"></strong></p>
+    <form id="order">
+      <label for="fullname">Full name</label>
+      <input id="fullname">
+      <label for="phone">Phone</label>
+      <input id="phone" inputmode="tel">
+      <button class="primary" type="submit">Place order</button>
+    </form>
+    <p id="thanks" role="status"></p>
+  </main>
+  <script src="config.js"></script>
+  <script src="app.js"></script>
+  <script src="checkout.js"></script>
+</body>
+</html>
