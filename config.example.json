@@ -1,0 +1,19 @@
+{
+  "_comment": "Copy to <root>/qa-lens.config.json. Never put real passwords here: use ${ENV_VAR} names.",
+  "project": "MatchReserve",
+  "base_url": "https://staging.example.test",
+  "allowed_hosts": ["staging.example.test"],
+  "safe_mode": true,
+  "language": "th",
+  "output_dir": "qa-lens",
+  "viewports": ["1440x900", "390x844"],
+  "color_schemes": ["light", "dark"],
+  "browser_channel": "msedge",
+  "login_steps": [
+    { "action": "goto", "url": "https://staging.example.test/login" },
+    { "action": "fill", "selector": "#email", "value": "${QA_USER}" },
+    { "action": "fill", "selector": "#password", "value": "${QA_PASS}" },
+    { "action": "click", "selector": "button[type=submit]" }
+  ],
+  "pptx_font": "Leelawadee UI"
+}

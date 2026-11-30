@@ -1,0 +1,9 @@
+__pycache__/
+*.pyc
+.venv/
+venv/
+# outputs of a real QA run never belong in the skill repo
+qa-lens/
+**/.auth/
+**/_rejected/
+**/.work/

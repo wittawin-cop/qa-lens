@@ -1,0 +1,81 @@
+{
+  "project": "Demo booking page",
+  "counters": {
+    "U": 1,
+    "F": 1
+  },
+  "runs": [
+    {
+      "id": "R1",
+      "date": "2026-11-30 09:18",
+      "base_url": "file://demo-site",
+      "env": "demo",
+      "note": ""
+    }
+  ],
+  "bugs": [
+    {
+      "id": "U1",
+      "title": "Toggle Recurring Booking ตอนเปิดไม่เป็นสีเขียว",
+      "severity": "Low",
+      "category": "UI",
+      "status": "Open",
+      "page": "Booking: Add Booking Detail",
+      "urls": [
+        "http://localhost/bookings/room/1/"
+      ],
+      "steps": [
+        "เปิดหน้า Booking ห้อง 15-01",
+        "กดเปิด toggle Recurring Booking"
+      ],
+      "expected": "Toggle ตอนเปิดเป็นสีเขียว",
+      "actual": "Toggle เป็นสีน้ำเงินเข้ม",
+      "code_location": "src/components/RecurringToggle.tsx:42",
+      "suggested_fix": "ใช้สี success token ตอน checked",
+      "environment": {
+        "browser": "Edge",
+        "viewport": "1440x900",
+        "color_scheme": "light"
+      },
+      "notes": "",
+      "image": "images/U1.png",
+      "found_run": "R1",
+      "history": [
+        {
+          "date": "2026-11-30 09:18",
+          "event": "created"
+        }
+      ]
+    },
+    {
+      "id": "F1",
+      "title": "Dropdown Repeats ไม่แสดงตัวเลือกที่ select ไว้",
+      "severity": "Medium",
+      "category": "Functional",
+      "status": "Open",
+      "page": "Booking: Add Booking Detail",
+      "urls": [
+        "http://localhost/bookings/room/1/"
+      ],
+      "steps": [
+        "เปิด toggle Recurring Booking",
+        "เลือก Weekly on Wednesday",
+        "เปิด dropdown อีกครั้ง"
+      ],
+      "expected": "ตัวเลือกที่เลือกไว้ถูก highlight",
+      "actual": "highlight 2 ตัวเลือกพร้อมกัน",
+      "code_location": "src/components/RepeatSelect.tsx:18",
+      "suggested_fix": "",
+      "environment": {},
+      "notes": "",
+      "image": "images/F1.png",
+      "found_run": "R1",
+      "history": [
+        {
+          "date": "2026-11-30 09:18",
+          "event": "created"
+        }
+      ]
+    }
+  ]
+}

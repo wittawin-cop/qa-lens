@@ -1,0 +1,17 @@
+{
+  "category": "UI",
+  "severity": "Low",
+  "title": "Toggle Recurring Booking ตอนเปิดไม่เป็นสีเขียว",
+  "page": "Booking room: Add Booking Detail",
+  "url": "https://staging.example.test/bookings/room/1/",
+  "steps": [
+    "เปิดหน้า Booking ของห้อง 15-01",
+    "กดเปิด toggle Recurring Booking"
+  ],
+  "expected": "Toggle ตอนเปิดเป็นสีเขียวตาม design system",
+  "actual": "Toggle ตอนเปิดเป็นสีน้ำเงินเข้ม",
+  "code_location": "src/components/booking/RecurringToggle.tsx:42",
+  "suggested_fix": "ใช้ token สี success (เช่น --color-success) แทน --color-primary ตอน checked",
+  "environment": { "browser": "Edge 131", "viewport": "1440x900", "color_scheme": "light" },
+  "notes": ""
+}

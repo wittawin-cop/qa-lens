@@ -1,0 +1,21 @@
+{
+  "url": "https://staging.example.test/bookings/room/1/",
+  "viewport": "1440x900",
+  "color_scheme": "light",
+  "full_page": false,
+  "steps": [
+    { "action": "goto", "url": "https://staging.example.test/login" },
+    { "action": "fill", "selector": "#email", "value": "${QA_USER}" },
+    { "action": "fill", "selector": "#password", "value": "${QA_PASS}" },
+    { "action": "click", "selector": "button[type=submit]" },
+    { "action": "wait_for", "selector": "text=Home" },
+    { "action": "goto", "url": "https://staging.example.test/bookings/room/1/" },
+    { "action": "click", "selector": "label:has-text('Recurring Booking')" },
+    { "action": "click", "selector": "[data-testid=repeat-select]" },
+    { "action": "wait", "ms": 300 }
+  ],
+  "annotations": [
+    { "selector": "label:has-text('Recurring Booking')", "code": "U1", "label": "ปรับสี toggle เปิด เป็นสีเขียว", "primary": true },
+    { "selector": "[role=listbox]", "code": "F2", "label": "ตัวเลือกต้องแสดง select ข้อที่เลือกไว้", "primary": false }
+  ]
+}
