@@ -18,6 +18,10 @@
 
 ## ติดตั้ง (ครั้งเดียว)
 
+ต้องมี Python 3.10+, git และ Microsoft Edge หรือ Chrome (ใช้ browser ที่มีอยู่แล้ว ไม่ต้องดาวน์โหลดเพิ่ม) skill เป็นรูปแบบ `SKILL.md` มาตรฐาน ใช้ได้ทั้ง Claude Code และ Codex เลือกตามเครื่องมือที่ใช้:
+
+### Claude Code
+
 **Windows (PowerShell):**
 
 ```powershell
@@ -30,17 +34,43 @@ irm https://raw.githubusercontent.com/wittawin-cop/qa-lens/main/install.ps1 | ie
 curl -fsSL https://raw.githubusercontent.com/wittawin-cop/qa-lens/main/install.sh | bash
 ```
 
-จากนั้น**เปิด session ใหม่ของ Claude Code** ต้องมี Python 3.10+, git และ Microsoft Edge หรือ Chrome (ใช้ browser ที่มีอยู่แล้ว ไม่ต้องดาวน์โหลดเพิ่ม)
+ติดตั้งที่ `~/.claude/skills/qa-lens` จากนั้น**เปิด session ใหม่ของ Claude Code** แล้วพิมพ์ `/qa-lens`
+
+### Codex (OpenAI Codex CLI / แอป Codex)
+
+Codex อ่าน skill จาก `~/.codex/skills/` ([เอกสาร Codex Skills](https://developers.openai.com/codex/skills)) ใช้ตัวติดตั้งเดิม แค่ระบุโฟลเดอร์ปลายทาง:
+
+**Windows (PowerShell):**
+
+```powershell
+& ([scriptblock]::Create((irm https://raw.githubusercontent.com/wittawin-cop/qa-lens/main/install.ps1))) -Dir "$HOME\.codex\skills\qa-lens"
+```
+
+**macOS / Linux:**
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/wittawin-cop/qa-lens/main/install.sh | bash -s -- --dir ~/.codex/skills/qa-lens
+```
+
+Codex ตรวจเจอ skill ใหม่เองโดยอัตโนมัติ ถ้าไม่ขึ้นให้ restart Codex จากนั้นสั่งด้วยภาษาธรรมดา เช่น "ใช้ qa-lens ทดสอบ http://localhost:5173 แล้วทำสไลด์ส่ง dev" (หรือเรียกชื่อ skill ตามที่ Codex แสดงในรายการ skill)
+
+> ถ้าอยากติดตั้งเฉพาะโปรเจกต์เดียว ให้ clone ลงโฟลเดอร์ skill ของ repo นั้นแทน (Claude: `.claude/skills/qa-lens`, Codex: `.agents/skills/qa-lens` ตามเอกสาร Codex) เอกสาร Codex ฉบับต่างๆ ระบุ path ระดับ repo ไม่ตรงกัน ตรวจเอกสารของเวอร์ชันที่ใช้อีกครั้ง
+
+### ใช้ทั้งสองอย่าง
+
+รันทั้งสองคำสั่งได้ แยกโฟลเดอร์กัน ไม่ชนกัน
 
 ## อัปเดตเป็นเวอร์ชันล่าสุด
 
-พิมพ์ใน Claude Code:
+**Claude Code:** พิมพ์
 
 ```
 /qa-lens-update
 ```
 
-Claude จะบอกว่าอัปเดตจากเวอร์ชันไหนเป็นเวอร์ชันไหน และมีอะไรใหม่ จากนั้นเปิด session ใหม่ (หรือรันคำสั่งติดตั้งด้านบนซ้ำก็ได้ผลเหมือนกัน)
+Claude จะบอกว่าอัปเดตจากเวอร์ชันไหนเป็นเวอร์ชันไหน และมีอะไรใหม่ จากนั้นเปิด session ใหม่
+
+**Codex (และทุกกรณี):** รันคำสั่งติดตั้งของ Codex ด้านบนซ้ำ ได้ผลเหมือนอัปเดต หรือพิมพ์ว่า "อัปเดต skill qa-lens" แล้วให้ Codex รัน `install.ps1` / `install.sh` ในโฟลเดอร์ skill
 
 ---
 
