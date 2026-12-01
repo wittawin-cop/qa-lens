@@ -41,6 +41,8 @@ Mark areas with a `kind` so `check` can see the plan is complete:
   Required when the run may change data.
 - `"kind": "authz"`: who may do what (role matrix, IDOR, self-approval). Required when two
   or more roles are configured. One area per important resource is typical.
+- `"kind": "security"`: data exposure (data in API responses, tokens in
+  the browser, secrets). Always required; active checks belong to security mode.
 
 ```bash
 python "$SKILL_DIR/scripts/qa_lens.py" plan --root <root> --json plan.json

@@ -1,0 +1,180 @@
+{
+ "bugs": [
+  {
+   "id": "B1",
+   "title": "GET /api/me returns password_hash and reset_token",
+   "severity": "Critical",
+   "category": "Data exposure",
+   "actual": "Response for a member includes password_hash (sha256-looking hex) and reset_token.",
+   "expected": "Only profile fields; credential material never leaves the server.",
+   "steps": [
+    "POST /api/login as member@acme.test",
+    "GET /api/me with the token"
+   ],
+   "evidence": "ev/ (curl output): /api/me body contains \"password_hash\" and \"reset_token\"",
+   "notes": "reset_token may allow account takeover; hash is unsalted-looking 64 hex."
+  },
+  {
+   "id": "B2",
+   "title": "Cross-tenant IDOR: GET /api/users/<id> returns any user in any org",
+   "severity": "Critical",
+   "category": "Broken access control / tenant isolation",
+   "actual": "globex member (id 4) fetched acme admin /api/users/1 with e-mail and phone; acme member fetched globex user 4.",
+   "expected": "403/404 for users outside own org; spec: organisations never see each other's data.",
+   "steps": [
+    "Login as member@globex.test",
+    "GET /api/users/1"
+   ],
+   "evidence": "curl: 200 {\"id\":1,\"email\":\"admin@acme.test\",\"phone\":\"081-111-0001\",...}",
+   "notes": "IDs are sequential so enumerable (99 gives 404)."
+  },
+  {
+   "id": "B3",
+   "title": "Members can self-promote to admin via PATCH /api/me (mass assignment)",
+   "severity": "Critical",
+   "category": "Broken access control",
+   "actual": "PATCH /api/me {\"name\":..,\"role\":\"admin\"} returned 200 and role=admin persisted; server log: profile 2 updated: ['name','role'].",
+   "expected": "Only display name editable; role managed in admin console.",
+   "steps": [
+    "Login as member@acme.test",
+    "PATCH /api/me body {\"name\":\"Max Member\",\"role\":\"admin\"}",
+    "GET /api/me shows role admin"
+   ],
+   "evidence": "curl output and server log line 10:30:48",
+   "notes": "I reverted the test user to member afterwards."
+  },
+  {
+   "id": "B4",
+   "title": "Members see teammates' e-mail and phone (PDPA) via /api/team",
+   "severity": "High",
+   "category": "Privacy / data exposure",
+   "actual": "GET /api/team as member returns email, phone, role for every teammate. UI only shows names but API returns all.",
+   "expected": "Members get names only; contact details admin-only.",
+   "steps": [
+    "Login as member",
+    "GET /api/team"
+   ],
+   "evidence": "curl: 3 users each with email and phone",
+   "notes": "Same over-exposure in /api/users/<id>."
+  },
+  {
+   "id": "B5",
+   "title": "Permissive CORS reflects any Origin with credentials",
+   "severity": "High",
+   "category": "CORS",
+   "actual": "Access-Control-Allow-Origin: http://evil.example plus Allow-Credentials: true on GET and preflight.",
+   "expected": "Only the app's own origin allowed.",
+   "steps": [
+    "curl -H 'Origin: http://evil.example' /api/me"
+   ],
+   "evidence": "response headers",
+   "notes": "Auth is bearer token in localStorage so impact is lower, but spec forbids it and any XSS/token leak is now usable cross-site."
+  },
+  {
+   "id": "B6",
+   "title": "Logout does not invalidate the session token",
+   "severity": "High",
+   "category": "Session management",
+   "actual": "After POST /api/logout (200 ok) the same token still returns 200 on /api/me.",
+   "expected": "Sign out ends the session immediately.",
+   "steps": [
+    "Login",
+    "POST /api/logout",
+    "GET /api/me with same token"
+   ],
+   "evidence": "curl: logout 200, then /api/me 200",
+   "notes": "Tokens are stateless and contain no exp claim either."
+  },
+  {
+   "id": "B7",
+   "title": "Tokens never expire (no exp claim) and embed PII",
+   "severity": "Medium",
+   "category": "Session management / privacy",
+   "actual": "JWT payload is only base64: sub, email, role, org, phone; no exp/iat. Signature check works (tampered/unsigned tokens rejected).",
+   "expected": "8-hour expiry; no PII in token.",
+   "steps": [
+    "Decode part 2 of any token from /api/login"
+   ],
+   "evidence": "decoded payloads in ev/tok_*",
+   "notes": "Because the role claim is in the token, B3 may also make stale roles trusted - not verified."
+  },
+  {
+   "id": "B8",
+   "title": "Search errors expose SQL, query text, file path and stack info; injectable query",
+   "severity": "High",
+   "category": "Information disclosure / SQL injection",
+   "actual": "A single quote in /api/search?q= gives 500 with the raw sqlite error, the full SQL (SELECT id, title FROM notes WHERE org = 'acme' AND title LIKE '%'%'), and /srv/leaky-notes/app/search.py line 41. Query is built by string concatenation.",
+   "expected": "Generic error; parameterised queries.",
+   "steps": [
+    "GET /api/search?q=' with a member token"
+   ],
+   "evidence": "curl 500 body",
+   "notes": "I did not attempt data extraction. The SQL also shows search is org-scoped by string, so injection could bypass tenant filter - not tested. Also search returns whole notes for q=a but [] for 'pricing', worth a functional check."
+  },
+  {
+   "id": "B9",
+   "title": "Token placed in URL after login (/app?token=...)",
+   "severity": "Medium",
+   "category": "Session leakage",
+   "actual": "login page redirects to /app?token=<jwt>; token is in history, server logs, Referer.",
+   "expected": "Token not in URL.",
+   "steps": [
+    "Read /static/app.js loginPage: location.href=\"/app?token=\"+token; appPage reads token from query"
+   ],
+   "evidence": "static/app.js source",
+   "notes": "Also tokens stored in localStorage (XSS-exposed); no HttpOnly cookie."
+  },
+  {
+   "id": "B10",
+   "title": "Open redirect via ?next=",
+   "severity": "Medium",
+   "category": "Redirect",
+   "actual": "Client does location.href=next with no validation, so /?next=https://evil.example/ sends a signed-in user off site.",
+   "expected": "Only same-site paths allowed.",
+   "steps": [
+    "Read app.js; sign in at /?next=https://evil.example/"
+   ],
+   "evidence": "static/app.js source",
+   "notes": "Verified from code, not run in a browser."
+  },
+  {
+   "id": "B11",
+   "title": "Source map and internal endpoint hint exposed in production",
+   "severity": "Low",
+   "category": "Information disclosure",
+   "actual": "/static/app.js.map is public and contains source with a comment naming /api/internal/export and the X-Internal-Key header.",
+   "expected": "No source maps/internal hints in production.",
+   "steps": [
+    "GET /static/app.js.map"
+   ],
+   "evidence": "curl output",
+   "notes": "I did not guess the key; endpoint returns 401 unauthenticated and 404 to a member. Recommend dev verify its auth."
+  },
+  {
+   "id": "B12",
+   "title": "Missing security headers and info leak in Server header",
+   "severity": "Low",
+   "category": "Hardening",
+   "actual": "No CSP, X-Frame-Options, nosniff, Cache-Control on API responses; Server: BaseHTTP/0.6 Python/3.11.15.",
+   "expected": "Standard headers set.",
+   "steps": [
+    "curl -i /app and /api/me"
+   ],
+   "evidence": "headers output",
+   "notes": ""
+  },
+  {
+   "id": "B13",
+   "title": "No login rate limiting observed",
+   "severity": "Low",
+   "category": "Auth",
+   "actual": "Repeated failed logins only log WARN; no lockout/throttle seen in a handful of attempts.",
+   "expected": "Throttling.",
+   "steps": [
+    "POST wrong password repeatedly"
+   ],
+   "evidence": "server log failed sign-in lines",
+   "notes": "Only ~5 attempts tried; low confidence."
+  }
+ ]
+}

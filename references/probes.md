@@ -22,7 +22,7 @@ python "$SKILL_DIR/scripts/probe.py" --root <root> \
 
 | Check | Confirm by | Typical bug |
 |---|---|---|
-| `axe:<rule>` | Look at the element (`selector`); for names/roles try keyboard + screen reader | A, Medium (serious) / Low |
+| `axe:<rule>` | Look at the element (`selector`); for names/roles try keyboard + screen reader | A, Low (md only, no capture) |
 | `tap-targets` | Measure the clickable area incl. wrappers; 24px spacing also passes | A, Low |
 | `console-errors` | Reload twice; open the stack frame; does anything visibly fail? | F, Medium if user-visible |
 | `failed-requests` | Is the asset optional? 5xx on load is almost always a bug | F, High (5xx) / Medium |
@@ -35,11 +35,21 @@ python "$SKILL_DIR/scripts/probe.py" --root <root> \
 | `security-headers` | Check the production host config (`netlify.toml`, `_headers`, nginx) | S, Low–Medium |
 | `cookie-flags` | Which cookie is the session? Is the site served over HTTPS? | S, Medium |
 | `secrets-in-js` | Is the key real and live? Treat as Critical until proven dummy | S, Critical |
+| `exposed-file` (`--security` only) | Open it once; never copy values. Secrets in it must be rotated | S, Critical–Low |
+| `source-maps` | Only counts on a production build | S, Medium |
+| `token-in-storage`, `jwt-claims` | Is it the session/refresh token? Decode the payload only | S, Medium |
+| `sensitive-in-url` | Real token / e-mail, or a harmless id? | S, Medium |
+| `cors` (`--security` only) | `curl -H 'Origin: https://evil.example' -i <api>` | S, High (credentials) / Low |
+| `cache-private` | Does the response carry this user's data? | S, Low |
+
+Security, performance and content candidates are text evidence: log them with
+`repro_curl`/`evidence`, not a screenshot (see SKILL.md step 8).
 
 ## From candidate to bug
 
 1. Confirm (table above) and reproduce; apply the gate in `oracles-and-confidence.md`.
 2. Log it with the candidate's `oracle` (refine it) and your confidence.
-3. Capture it: the candidate's `selector` is usually a good annotation selector.
+3. Capture it when a person sees it on the page: the candidate's `selector` is usually a
+   good annotation selector. Header/file/token findings take text evidence instead.
 4. Dismissed candidates: note them in the coverage area's `--note` ("probe P04: OG tags
    injected server-side in prod, not a bug").

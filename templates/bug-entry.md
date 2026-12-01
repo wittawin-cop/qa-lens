@@ -15,7 +15,7 @@
 | **Environment** | {{environment}} |
 | **Code location** | {{code_location}} |
 | **Found in run** | {{found_run}} |
-| **Screenshot** | [{{id}}.png]({{image}}) |
+| **Screenshot** | {{screenshot}} |
 
 **Steps to reproduce**
 

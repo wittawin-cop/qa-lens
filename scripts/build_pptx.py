@@ -23,7 +23,8 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from qa_lens import (COVERAGE_ICON, SEVERITIES, fail, is_low_confidence, load_config,  # noqa: E402
+from qa_lens import (COVERAGE_ICON, SEVERITIES, fail, has_text_evidence, is_low_confidence,  # noqa: E402
+                     is_md_only, load_config,
                      load_store, out, out_dir, resolve_root, sort_key)
 
 try:
@@ -279,6 +280,10 @@ def notes_block(b) -> list[str]:
     lines += [f"  {i}. {st}" for i, st in enumerate(b["steps"], 1)]
     lines += [f"Expected: {b['expected']}", f"Actual: {b['actual']}",
               f"Code: {b['code_location']}", f"Fix: {b['suggested_fix']}"]
+    if b.get("repro_curl"):
+        lines.append(f"curl: {b['repro_curl']}")
+    if b.get("evidence"):
+        lines.append(f"Evidence: {b['evidence']}")
     if b["notes"]:
         lines.append(f"Notes: {b['notes']}")
     return lines
@@ -328,10 +333,23 @@ def draw_bug(prs, s, b, od: Path):
         pic.line.color.rgb = rgb(LINE)
         url_y = ay + Emu(h) + Inches(0.08)
     else:
+        # no screenshot: show the text evidence (already masked by qa_lens.py add)
+        text = "\n\n".join(x for x in (b.get("repro_curl"), b.get("evidence")) if x) \
+            or f"ไม่พบภาพ {b['image']}"
         ph = s.shapes.add_shape(MSO_SHAPE.RECTANGLE, ax, ay, aw, ah)
-        ph.fill.solid(); ph.fill.fore_color.rgb = rgb("F5F5F5"); ph.line.color.rgb = rgb(LINE)
-        r = ph.text_frame.paragraphs[0].add_run(); r.text = f"ไม่พบภาพ {b['image']}"
-        style_run(r, 16, False, MUTED)
+        ph.fill.solid(); ph.fill.fore_color.rgb = rgb("263238"); ph.line.color.rgb = rgb(LINE)
+        tf = ph.text_frame
+        tf.word_wrap = True
+        tf.vertical_anchor = MSO_ANCHOR.TOP
+        for side in ("margin_left", "margin_right", "margin_top"):
+            setattr(tf, side, Inches(0.2))
+        lines = text.splitlines()[:28]
+        for i, ln in enumerate(lines):
+            para = tf.paragraphs[0] if i == 0 else tf.add_paragraph()
+            para.alignment = PP_ALIGN.LEFT
+            r = para.add_run(); r.text = clip(ln, 150)
+            style_run(r, 10, False, "ECEFF1")
+            r.font.name = "Consolas"
         url_y = ay + ah + Inches(0.08)
 
     if b["urls"]:
@@ -420,7 +438,7 @@ def update_deck(path: Path, data, all_bugs, wanted, od: Path) -> dict:
                         for s in by_code.values()), default=len(order) - 1)
     insert_at = last_bug_idx + 1
     for b in sorted(all_bugs, key=sort_key):
-        if b["id"] in by_code or b["status"] not in wanted or is_low_confidence(b):
+        if b["id"] in by_code or b["status"] not in wanted or is_low_confidence(b) or is_md_only(b):
             continue
         s = bug_slide(prs, b, od)
         move_slide(prs, s, insert_at)
@@ -488,8 +506,9 @@ def main() -> None:
                      "in PowerPoint Online until the sync icon shows done."})
         return
 
-    # low-confidence observations stay in the report appendix; they are not handed to devs
-    bugs = sorted((b for b in data["bugs"] if b["status"] in wanted and not is_low_confidence(b)),
+    # low-confidence observations and Low a11y stay in qa-lens.md; they are not slides
+    bugs = sorted((b for b in data["bugs"] if b["status"] in wanted
+                   and not is_low_confidence(b) and not is_md_only(b)),
                   key=sort_key)
     prs = Presentation()
     prs.slide_width, prs.slide_height = Inches(13.333), Inches(7.5)
@@ -504,7 +523,8 @@ def main() -> None:
         fail(f"{dest} is open in PowerPoint; close it and run again.")
     out({"ok": True, "mode": "new", "pptx": str(dest), "slides": len(prs.slides),
          "bugs": [b["id"] for b in bugs],
-         "missing_images": [b["id"] for b in bugs if not (od / b["image"]).exists()]})
+         "missing_images": [b["id"] for b in bugs
+                            if not (od / b["image"]).exists() and not has_text_evidence(b)]})
 
 
 if __name__ == "__main__":

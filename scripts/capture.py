@@ -6,7 +6,10 @@ Modes
   --id U1                            recapture / retest from the saved specs/U1.json
   --id U1 --image shot.png --spec s  annotate an existing screenshot (rect = image pixels)
   --login https://host/login         open a visible browser, the USER signs in, session saved
-                                     to qa-lens/.auth/state.json (used by later captures)
+                                     to qa-lens/.auth/state.json (prefer auth.py --manual --role R)
+
+Spec "mask": ["css", ...] covers those elements (tokens, ID numbers, other people's data)
+with a dark box; password fields are always covered.
 
 Safety
   * goto targets AND every page reached after a step must be localhost/*.localhost/*.test,
@@ -127,7 +130,77 @@ def launch(pw, channel: str, headed: bool):
              "`python -m playwright install chromium` then --channel chromium.", detail=str(e)[:300])
 
 
-# ---------------------------------------------------------------- login mode
+# ---------------------------------------------------------------- sign-in by the user
+
+BANNER_JS = """(t) => { const add = () => { if (document.getElementById('qa-lens-banner') || !document.body) return;
+  const d = document.createElement('div'); d.id = 'qa-lens-banner'; d.textContent = t;
+  d.style.cssText = 'position:fixed;top:0;left:0;right:0;z-index:2147483647;background:#1F4E79;color:#fff;' +
+    'font:600 14px system-ui,sans-serif;padding:6px 12px;text-align:center;pointer-events:none';
+  document.body.appendChild(d); };
+  document.readyState === 'loading' ? document.addEventListener('DOMContentLoaded', add) : add(); }"""
+
+
+def login_form_visible(page) -> bool:
+    try:
+        return page.locator("input[type=password]:visible, input[autocomplete=one-time-code]:visible, "
+                            "input[name*=otp i]:visible, input[id*=otp i]:visible").count() > 0
+    except Exception:
+        return True
+
+
+def signed_in(page, login_url: str, check: dict, need_left: bool = True) -> bool:
+    """The configured check, else: no password field visible and (unless need_left is
+    False) the browser has left the login page."""
+    try:
+        if check.get("url_contains"):
+            return check["url_contains"] in page.url
+        if check.get("selector"):
+            return page.locator(check["selector"]).first.is_visible()
+    except Exception:
+        return False
+    left = urlparse(page.url).path.rstrip("/") != urlparse(login_url).path.rstrip("/")
+    return (left or not need_left) and not login_form_visible(page)
+
+
+def manual_sign_in(pw, channel: str, login_url: str, dest: Path, label: str,
+                   check: dict | None = None, timeout_s: int = 600) -> dict:
+    """Open a visible browser; the USER signs in (password, SSO, OTP, captcha). Nothing is
+    typed by the script and no value is read. The session is saved as soon as sign-in is
+    detected (or when the user closes the tab)."""
+    import time
+    browser = launch(pw, channel, headed=True)
+    ctx = browser.new_context(viewport=None)
+    banner = f"qa-lens: please sign in as {label}. This window closes by itself when you are in."
+    ctx.add_init_script(f"({BANNER_JS})({json.dumps(banner)})")
+    page = ctx.new_page()
+    page.goto(login_url, timeout=30000)
+    closed, ok_for, saw_form = False, 0, False
+    end = time.time() + timeout_s
+    while time.time() < end:
+        if page.is_closed():
+            closed = True
+            break
+        saw_form = saw_form or login_form_visible(page)
+        # an app that signs in on the same URL (SPA at /) counts once its form went away
+        ok_for = ok_for + 1 if signed_in(page, login_url, check or {}, need_left=not saw_form) else 0
+        if ok_for >= 2:  # stable for 2 s: redirects after sign-in are done
+            break
+        page.wait_for_timeout(1000)
+    else:
+        browser.close()
+        return {"ok": False, "error": f"no sign-in detected within {timeout_s}s"}
+    landing = None if closed else page.url
+    save_session(ctx, dest, landing)
+    browser.close()
+    return {"ok": True, "session": str(dest), "detected": not closed}
+
+
+def save_session(ctx, dest: Path, landing: str | None) -> None:
+    """Save the session, and the page signing in led to: auth.py --check reopens that page."""
+    ctx.storage_state(path=str(dest))
+    if landing:
+        dest.with_suffix(".landing").write_text(landing, encoding="utf-8")
+
 
 def do_login(a, root: Path, cfg: dict) -> None:
     if not host_allowed(a.login, cfg.get("allowed_hosts", [])):
@@ -136,18 +209,11 @@ def do_login(a, root: Path, cfg: dict) -> None:
     auth = out_dir(root, cfg) / ".auth"
     auth.mkdir(parents=True, exist_ok=True)
     (auth / ".gitignore").write_text("*\n", encoding="utf-8")
-    dest = role_state(root, a.role, cfg)
     with sync_playwright() as pw:
-        browser = launch(pw, a.channel or cfg.get("browser_channel", "msedge"), headed=True)
-        ctx = browser.new_context(viewport=None)
-        page = ctx.new_page()
-        page.goto(a.login)
-        # The user signs in themselves, then closes the tab. Nothing is typed by the script.
-        page.wait_for_event("close", timeout=a.login_timeout * 1000)
-        ctx.storage_state(path=str(dest))
-        browser.close()
-    out({"ok": True, "storage_state": str(dest),
-         "note": "Session saved; later captures use it automatically. It is git-ignored."})
+        res = manual_sign_in(pw, a.channel or cfg.get("browser_channel", "msedge"), a.login,
+                             role_state(root, a.role, cfg), a.role or "your test account",
+                             timeout_s=a.login_timeout)
+    out({**res, "note": "Prefer auth.py --manual --role <name>: one saved session per role."})
 
 
 # ---------------------------------------------------------------- capture
@@ -294,7 +360,10 @@ def main() -> None:
         result = page.evaluate("([items, opts]) => window.__qaLensAnnotate(items, opts)",
                                [anns, {"fullPage": full}])
         page.wait_for_timeout(150)
-        page.screenshot(path=str(tmp), full_page=full)
+        # tokens, ID numbers, other people's data: covered in the image, never shown
+        shade = {"mask": [page.locator(sel) for sel in ["input[type=password]"] + spec.get("mask", [])],
+                 "mask_color": "#263238"}
+        page.screenshot(path=str(tmp), full_page=full, **shade)
 
         # Deck crop: a tall full-page image is unreadable on a slide, so keep a
         # viewport-sized crop centred on the primary box and its callout.
@@ -308,7 +377,7 @@ def main() -> None:
             cy = (y0 + y1) / 2
             top = max(0, min(cy - vp["height"] / 2, page_h - vp["height"]))
             crop = rejected / f".tmp-{a.id}-{stamp}-deck.png"
-            page.screenshot(path=str(crop), full_page=True,
+            page.screenshot(path=str(crop), full_page=True, **shade,
                             clip={"x": 0, "y": top, "width": vp["width"], "height": vp["height"]})
         final_url = page.url
         browser.close()

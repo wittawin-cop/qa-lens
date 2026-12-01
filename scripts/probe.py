@@ -13,6 +13,10 @@ Checks per page and viewport
   content        title, meta description, viewport, lang, Open Graph tags, h1 count
   links          same-origin links answer < 400 (first viewport only; risky URLs skipped)
   security       response headers, cookie flags, secrets in same-origin JS (read-only)
+  leaks          passive, from what the page loaded: source maps, tokens in Web Storage, JWT
+                 claims, tokens/PII in URLs, caching of the page's own GET APIs.
+                 --security (opt-in) adds exposed files (.env, .git, actuator, dumps, API
+                 docs) and CORS with a foreign Origin (first viewport; files once per origin)
 
 Read-only: it only loads pages (GET) and never clicks. Hosts follow the same allowlist
 as capture.py.
@@ -147,7 +151,7 @@ def cand(out_list, check, category, severity, confidence, page, viewport, title,
 def probe_page(ctx, url, vp_name, mobile, first, cands, facts_out, a, allowed, dev):
     vp_width = parse_viewport(vp_name)["width"]
     page = ctx.new_page()
-    console, failed, scripts = [], [], []
+    console, failed, scripts, apis = [], [], [], []
     # "Failed to load resource" repeats what failed-requests already reports
     page.on("console", lambda m: m.type == "error" and not m.text.startswith("Failed to load resource")
             and console.append(m.text[:240]))
@@ -156,7 +160,9 @@ def probe_page(ctx, url, vp_name, mobile, first, cands, facts_out, a, allowed, d
     page.on("response", lambda r: (r.status >= 400 and not NOISE.search(r.url)
                                    and failed.append(f"{r.status} {r.request.method} {r.url}"))
             or (r.request.resource_type == "script" and urlparse(r.url).hostname == urlparse(url).hostname
-                and scripts.append(r)))
+                and scripts.append(r))
+            or (r.request.resource_type in ("xhr", "fetch") and r.request.method == "GET"
+                and urlparse(r.url).hostname == urlparse(url).hostname and apis.append(r)))
     resp = page.goto(url, wait_until="load", timeout=45000)
     try:
         page.wait_for_load_state("networkidle", timeout=6000)
@@ -178,7 +184,9 @@ def probe_page(ctx, url, vp_name, mobile, first, cands, facts_out, a, allowed, d
 
     # --- accessibility
     for v in violations:
-        sev = {"critical": "High", "serious": "Medium"}.get(v["impact"], "Low")
+        # ponytail: axe findings (names, contrast, ...) are a low-priority supplement: md only, no slide.
+        # Raise one by hand only when it blocks a real task (e.g. keyboard trap in checkout).
+        sev = "Low"
         conf = 8 if v["impact"] in ("critical", "serious") else 6
         node = v["nodes"][0] if v["nodes"] else {}
         cand(cands, f"axe:{v['id']}", "Accessibility", sev, conf, P, V,
@@ -329,7 +337,162 @@ def probe_page(ctx, url, vp_name, mobile, first, cands, facts_out, a, allowed, d
             cand(cands, "secrets-in-js", "Security", "Critical", 7, P, V, "Secret-looking keys in client JavaScript",
                  hits[:5], "Secrets must never ship to the browser (OWASP A02/A05)",
                  "Confirm the key is real and live; if so it must be rotated, not just removed.")
+        leak_checks(ctx, page, url, scripts, apis, cands, P, V, dev, a.role, a.security)
     page.close()
+
+
+# ---------------------------------------------------------------- leaks (read-only)
+
+# Files that must never be served. Each is fetched once per origin with GET and no
+# redirects; the body must match the signature, so an SPA fallback page never counts.
+EXPOSED = [
+    ("/.env", re.compile(r"(?m)^[A-Z][A-Z0-9_]{2,}=\S"), "Critical"),
+    ("/.env.production", re.compile(r"(?m)^[A-Z][A-Z0-9_]{2,}=\S"), "Critical"),
+    ("/.git/HEAD", re.compile(r"^ref: refs/"), "Critical"),
+    ("/.git/config", re.compile(r"\[core\]"), "Critical"),
+    ("/actuator/env", re.compile(r'"(propertySources|activeProfiles)"'), "Critical"),
+    ("/backup.sql", re.compile(r"(CREATE TABLE|INSERT INTO)", re.I), "Critical"),
+    ("/dump.sql", re.compile(r"(CREATE TABLE|INSERT INTO)", re.I), "Critical"),
+    ("/config.json", re.compile(r'"[^"]*(secret|password|private|api_?key)[^"]*"\s*:', re.I), "High"),
+    ("/phpinfo.php", re.compile(r"PHP Version|phpinfo\(\)"), "High"),
+    ("/server-status", re.compile(r"Apache Server Status"), "Medium"),
+    ("/swagger.json", re.compile(r'"(swagger|openapi)"\s*:'), "Medium"),
+    ("/openapi.json", re.compile(r'"(swagger|openapi)"\s*:'), "Medium"),
+    ("/v3/api-docs", re.compile(r'"(swagger|openapi)"\s*:'), "Medium"),
+    ("/.DS_Store", re.compile(r"Bud1"), "Low"),
+]
+JWT = re.compile(r"eyJ[\w-]{8,}\.([\w-]{8,})\.[\w-]*")
+SENSITIVE_KEY = re.compile(r"token|jwt|secret|password|passwd|session|auth|apikey|api_key", re.I)
+PII_IN_URL = re.compile(r"[?&](token|access_token|id_token|session|password|email|phone|tel|citizen_?id)=", re.I)
+EVIL_ORIGIN = "https://qa-lens-cors-check.example"
+_origins_done: set = set()
+
+STORAGE_JS = """() => {
+  const dump = s => { const o = {}; try { for (let i = 0; i < s.length; i++) { const k = s.key(i); o[k] = (s.getItem(k) || '').slice(0, 2000); } } catch (e) {} return o; };
+  return { local: dump(localStorage), session: dump(sessionStorage) };
+}"""
+
+
+def _mask(v: str) -> str:
+    return v[:4] + "…" if len(v) > 4 else "…"
+
+
+def _jwt_claims(token_body: str) -> dict:
+    import base64
+    try:
+        return json.loads(base64.urlsafe_b64decode(token_body + "=" * (-len(token_body) % 4)))
+    except Exception:
+        return {}
+
+
+def leak_checks(ctx, page, url, scripts, apis, cands, P, V, dev, role, security=False) -> None:
+    """Default: passive, only what the page itself loaded. --security adds requests the
+    page never makes (known internal paths, a foreign Origin): opt-in only."""
+    origin = "{0.scheme}://{0.netloc}".format(urlparse(url))
+
+    # 1. exposed files (--security) and source maps (once per origin)
+    if origin not in _origins_done:
+        _origins_done.add(origin)
+        for path, sig, sev in (EXPOSED if security else []):
+            try:
+                r = ctx.request.get(origin + path, timeout=8000, max_redirects=0)
+                if r.status != 200 or int(r.headers.get("content-length") or 0) > 5_000_000:
+                    continue
+                body = r.text()[:20000]
+            except Exception:
+                continue
+            if sig.search(body):
+                cand(cands, "exposed-file", "Security", sev, 8, origin + path, V,
+                     f"{path} is publicly readable",
+                     {"status": 200, "matched": sig.pattern[:60], "first_line": _mask(body.strip().split("\n")[0])},
+                     "OWASP A05 Security Misconfiguration: internal files are never served",
+                     "Open it once in the browser; never copy values into the report. Any secret in it "
+                     "must be rotated.")
+        maps = []
+        for r in scripts[:20]:
+            ref = r.headers.get("sourcemap") or r.headers.get("x-sourcemap")
+            if not ref:
+                try:
+                    m = re.search(r"//# sourceMappingURL=(\S+)\s*$", r.text()[-400:])
+                    ref = m.group(1) if m and not m.group(1).startswith("data:") else None
+                except Exception:
+                    ref = None
+            if ref:
+                mu = urljoin(r.url, ref)
+                try:
+                    st = ctx.request.head(mu, timeout=8000, max_redirects=0).status
+                    if st in (404, 405, 501):  # some servers answer GET only
+                        st = ctx.request.get(mu, timeout=8000, max_redirects=0).status
+                    if st == 200:
+                        maps.append(mu)
+                except Exception:
+                    pass
+        if maps:
+            cand(cands, "source-maps", "Security", "Low" if dev else "Medium", 3 if dev else 7, P, V,
+                 f"{len(maps)} source map(s) served", maps[:5],
+                 "Production builds do not serve source maps (full source, comments, internal URLs)",
+                 "Check on the production build; dev servers always serve them.")
+
+    # 2. tokens and personal data the browser keeps where scripts can read them
+    store = page.evaluate(STORAGE_JS)
+    found, weak_jwt = [], []
+    for kind, kv in store.items():
+        for k, v in kv.items():
+            jm = JWT.search(v)
+            if jm or (SENSITIVE_KEY.search(k) and len(v) >= 16):
+                found.append(f"{kind}Storage['{k}'] = {_mask(v)}")
+            if jm:
+                claims = _jwt_claims(jm.group(1))
+                if claims and "exp" not in claims:
+                    weak_jwt.append(f"{kind}Storage['{k}']: JWT without exp")
+                pii = [c for c in claims if re.search(r"pass|secret|phone|citizen|national|card", c, re.I)]
+                if pii:
+                    weak_jwt.append(f"{kind}Storage['{k}']: JWT payload carries {pii}")
+    if found:
+        cand(cands, "token-in-storage", "Security", "Medium", 6, P, V,
+             "Session token readable by page scripts (Web Storage)", found[:5],
+             "OWASP ASVS V3: session tokens in HttpOnly cookies, not storage any XSS can read",
+             "Confirm it is the session/refresh token, not a public id.")
+    if weak_jwt:
+        cand(cands, "jwt-claims", "Security", "Medium", 6, P, V, "JWT without expiry or with sensitive claims",
+             weak_jwt[:5], "RFC 8725 / OWASP JWT: tokens expire and carry no secrets or personal data",
+             "Decode the token (payload only) and check exp and the claims.")
+    in_url = [u for u in [page.url] + [r.url for r in apis] if PII_IN_URL.search(u)]
+    if in_url:
+        cand(cands, "sensitive-in-url", "Security", "Medium", 6, P, V, "Token or personal data in a URL",
+             [re.sub(r"=([^&]{4})[^&]*", r"=\1…", u) for u in in_url[:5]],
+             "OWASP: secrets and personal data stay out of URLs (logs, Referer, history)",
+             "Check whether the value is real (token, email) or harmless.")
+
+    # 3. caching of the APIs this page called (their own responses), and CORS (--security)
+    cors, cache = [], []
+    for r in apis[:5]:
+        h = {k.lower(): v for k, v in r.headers.items()}
+        cc = h.get("cache-control", "").lower()
+        if role and r.status == 200 and "no-store" not in cc and "private" not in cc:
+            cache.append(f"{urlparse(r.url).path}: Cache-Control={cc or '(none)'}")
+        if not security:
+            continue
+        # replay with the page's own auth header (bearer tokens are not in the cookie jar)
+        auth = {k: v for k, v in r.request.headers.items() if k.lower() == "authorization"}
+        try:
+            rr = ctx.request.get(r.url, headers={**auth, "Origin": EVIL_ORIGIN}, timeout=8000, max_redirects=0)
+        except Exception:
+            continue
+        h = {k.lower(): v for k, v in rr.headers.items()}
+        acao, cred = h.get("access-control-allow-origin", ""), h.get("access-control-allow-credentials", "")
+        if acao == EVIL_ORIGIN or (acao == "*" and cred.lower() == "true"):
+            cors.append(f"{urlparse(r.url).path}: ACAO={acao} credentials={cred or '-'}")
+    if cors:
+        cred = any("credentials=true" in c for c in cors)
+        cand(cands, "cors", "Security", "High" if cred else "Low", 8 if cred else 6, P, V,
+             "API trusts any Origin" + (" with credentials" if cred else ""), cors,
+             "OWASP A05: CORS allows only known origins; never reflect Origin with credentials",
+             "curl -H 'Origin: https://evil.example' -i <api>: is the origin echoed back?")
+    if cache:
+        cand(cands, "cache-private", "Security", "Low", 5, P, V, "Signed-in API responses are cacheable", cache,
+             "OWASP ASVS V8.2: responses with personal data send Cache-Control: no-store",
+             "Check the response carries this user's data.")
 
 
 def main() -> None:
@@ -344,6 +507,9 @@ def main() -> None:
     p.add_argument("--max-links", type=int, default=40)
     p.add_argument("--channel")
     p.add_argument("--role", help="probe signed in as this role (auth.py)")
+    p.add_argument("--security", action="store_true",
+                   help="security mode (only when the user asked for it): also request known internal "
+                        "paths (.env, .git, actuator, ...) and replay APIs with a foreign Origin (CORS)")
     a = p.parse_args()
 
     root, _ = resolve_root(a.root)

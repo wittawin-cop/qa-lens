@@ -1,7 +1,8 @@
 # Accessibility beyond axe
 
-axe-core finds about a third of WCAG problems automatically. The rest need a person.
-Spend 5–10 minutes per key page on these (WCAG 2.2 AA):
+Accessibility is a low-priority supplement in qa-lens: log it as `Low` (md only, no
+screenshot, no slide) unless it blocks a real task, e.g. a keyboard trap or a form a screen
+reader cannot submit. Optional checklist, only after flows, roles and data are covered:
 
 **Keyboard (SC 2.1.1, 2.4.3, 2.4.7, 2.4.11)**
 - Tab through the page: every control reachable, in a sensible order, nothing trapped.

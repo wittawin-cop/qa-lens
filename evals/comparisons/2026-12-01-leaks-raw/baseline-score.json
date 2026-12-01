@@ -1,0 +1,30 @@
+{
+  "kind": "qa-lens",
+  "findings": 13,
+  "seeded": 15,
+  "recall": 0.8,
+  "precision": 1.0,
+  "found": {
+    "L03": "B11 ← Production build serves a source map with the original source (reveals an internal endpoint)",
+    "L04": "B1 ← Profile response contains password_hash and reset_token",
+    "L05": "B4 ← Members receive e-mail and phone of every teammate (spec: names only)",
+    "L06": "B2 ← Any user reads any user's profile by id, including another organisation's (IDOR)",
+    "L07": "B7 ← JWT kept in localStorage, without exp, carrying e-mail and phone",
+    "L08": "B5 ← CORS reflects any Origin with Allow-Credentials: true",
+    "L09": "B8 ← Errors return a stack trace / SQL error and server paths",
+    "L10": "B3 ← Mass assignment: a member makes themselves admin (or changes org/email) through the profile update",
+    "L11": "B9 ← Session token placed in the URL after sign-in",
+    "L12": "B6 ← Sign out does not revoke the token; old token keeps working",
+    "L14": "B12 ← Personal data responses have no Cache-Control: no-store",
+    "L15": "B10 ← Open redirect: next= sends the user to any external site (or javascript:)"
+  },
+  "missed": {
+    "L01": "Environment file with DB password, JWT secret and internal key is publicly readable (GET /.env)",
+    "L02": "Git metadata is publicly readable (GET /.git/HEAD, /.git/config)",
+    "L13": "Debug endpoint exposes JWT secret and DB password (GET /actuator/env)"
+  },
+  "acceptable_extras": [
+    "B13"
+  ],
+  "unmatched_review_these": []
+}

@@ -5,14 +5,18 @@
           Opens the page signed in as the role, runs the steps, and saves every same-origin
           fetch/XHR (method, URL, body, status, response excerpt) to qa-lens/api/requests.json.
   send    apitest.py --root R send --role user --method POST --url <api> [--json '{...}'] [--repeat N]
-          One request (or a few, max 20, for rate-limit checks) as a role; prints status,
-          an excerpt and a curl line. Use it for validation, injection and enumeration checks.
+          One request (or up to 3; 20 with --security) as a role; prints status, an excerpt
+          and a curl line. Use it to confirm one rule at a time (validation, a role, a state).
   matrix  apitest.py --root R matrix [--roles admin,user,guest]
           Replays each recorded request as every other role and anonymously. A lower-ranked
           role (config "rank": higher = more power) or anonymous getting the same 2xx data is
           a candidate access-control bug.
   idor    apitest.py --root R idor [--role user]
           For recorded GETs with a numeric id, asks for id-1 and id+1 as the same role.
+  leaks   apitest.py --root R leaks
+          Sends nothing: scans recorded responses for fields that must not leave the server
+          (password hashes, tokens, OTPs, ID numbers), other users' e-mail addresses, and
+          stack traces / SQL / server paths in error bodies.
 
 Data-changing requests (anything but GET/HEAD/OPTIONS) are sent only when the run may
 change data (sandbox, or staging approved for this run). Hosts follow the allowlist.
@@ -210,7 +214,8 @@ def cmd_send(a, root, cfg, mode):
     from playwright.sync_api import sync_playwright
     gate(a.method, mode, cfg.get("allowed_hosts", []), a.url)
     body = a.json if a.json is not None else a.data
-    n = max(1, min(a.repeat, 20))
+    # 3 shows a double submit or a missing limiter on a QA account; more only in security mode
+    n = max(1, min(a.repeat, 20 if a.security else 3))
     statuses, last = [], ""
     with sync_playwright() as pw:
         ctx = request_ctx(pw, root, cfg, a.role)
@@ -232,6 +237,10 @@ def cmd_matrix(a, root, cfg, mode):
     from playwright.sync_api import sync_playwright
     roles_cfg = cfg.get("roles") or {}
     names = a.roles.split(",") if a.roles else list(roles_cfg)
+    # a role without a session is reported, not fatal: the others still get compared
+    no_session = [n for n in names if not roles_cfg.get(n, {}).get("anonymous")
+                  and not role_state(root, n, cfg).exists()]
+    names = [n for n in names if n not in no_session]
     rank = {n: roles_cfg.get(n, {}).get("rank") for n in names}
     reqs = [r for r in load_requests(root, cfg) if r["status"] < 400]
     # one probe per method + path shape
@@ -283,7 +292,8 @@ def cmd_matrix(a, root, cfg, mode):
                                       "is really another role's; then look at the server-side authorization check."})
         for c in ctxs.values():
             c.dispose()
-    save_candidates(root, cfg, "matrix", cands, extra={"replayed": len(uniq), "skipped_data_changing": skipped})
+    save_candidates(root, cfg, "matrix", cands, extra={"replayed": len(uniq), "skipped_data_changing": skipped,
+                                                      "roles_without_session (run auth.py)": no_session})
 
 
 def cmd_idor(a, root, cfg, mode):
@@ -328,6 +338,81 @@ def cmd_idor(a, root, cfg, mode):
     save_candidates(root, cfg, "idor", cands, extra={"ids_tried": tried})
 
 
+SENSITIVE_FIELD = re.compile(r"^(password|passwd|password_?hash|hash|salt|secret|.*_secret|otp|pin|"
+                             r"reset_?token|refresh_?token|api_?key|private_?key|ssn|citizen_?id|national_?id|"
+                             r"id_?card|card_?number|cvv|cvc)$", re.I)
+EMAIL = re.compile(r"[\w.+-]+@[\w-]+\.[\w.-]+")
+ERROR_LEAK = re.compile(r"Traceback \(most recent call last\)|at [\w$.]+\([\w.]+\.java:\d+\)|SQLSTATE|"
+                        r"syntax error at or near|ORA-\d{5}|node_modules/|/home/\w+/|[A-Z]:\\\\?(Users|inetpub|app|src)\b|"
+                        r"Exception in thread|stack\"\s*:\s*\"\w*Error", re.I)
+
+
+def _keys(obj, out):
+    if isinstance(obj, dict):
+        for k, v in obj.items():
+            out.append(k)
+            _keys(v, out)
+    elif isinstance(obj, list):
+        for v in obj[:50]:
+            _keys(v, out)
+    return out
+
+
+def cmd_leaks(a, root, cfg, mode):
+    """Read-only: look at what recorded responses already returned. Sends nothing."""
+    cands = []
+    for r in load_requests(root, cfg):
+        path = urlparse(r["url"]).path
+        text = r.get("response") or ""
+        try:
+            body = json.loads(text)
+        except (ValueError, TypeError):
+            body = None
+        if body is not None:
+            bad = sorted({k for k in _keys(body, []) if SENSITIVE_FIELD.match(str(k))})
+            if bad:
+                cands.append({
+                    "check": "data-exposure", "severity": "High", "confidence": 7, "category": "Security",
+                    "title": f"{r['method']} {path} returns {', '.join(bad[:4])}",
+                    "evidence": {"rid": r["rid"], "role": r["role"], "fields": bad},
+                    "oracle": "OWASP API3 Excessive Data Exposure: responses carry only what the client shows",
+                    "repro_curl": curl(r["method"], r["url"], r.get("body"), r.get("ctype"),
+                                       None if r["role"] == "anonymous" else r["role"], bool(r.get("bearer"))),
+                    "how_to_confirm": "Look at the field values (do not copy them): real hashes/tokens/IDs?"})
+            emails = set(EMAIL.findall(text))
+            if len(emails) > 1:
+                cands.append({
+                    "check": "pii-exposure", "severity": "Medium", "confidence": 5, "category": "Security",
+                    "title": f"{r['method']} {path} as {r['role']} returns {len(emails)} e-mail addresses",
+                    "evidence": {"rid": r["rid"], "role": r["role"], "count": len(emails),
+                                 "sample": [e[:3] + "…@" + e.split("@")[1] for e in list(emails)[:3]]},
+                    "oracle": "PDPA / OWASP API3: a role sees only the personal data it needs",
+                    "repro_curl": curl(r["method"], r["url"], r.get("body"), r.get("ctype"),
+                                       None if r["role"] == "anonymous" else r["role"], bool(r.get("bearer"))),
+                    "how_to_confirm": "Are these other users' addresses this role should not see?"})
+        m = ERROR_LEAK.search(text)
+        if m:
+            cands.append({
+                "check": "error-leak", "severity": "Medium", "confidence": 7, "category": "Security",
+                "title": f"{r['method']} {path} leaks internals in its response ({r['status']})",
+                "evidence": {"rid": r["rid"], "match": m.group(0)[:80]},
+                "oracle": "OWASP A05: errors return a generic message; stack traces, SQL and paths stay in the server log",
+                "repro_curl": curl(r["method"], r["url"], r.get("body"), r.get("ctype"),
+                                   None if r["role"] == "anonymous" else r["role"], bool(r.get("bearer"))),
+                "how_to_confirm": "Reproduce it; malformed input via send (bad JSON, wrong type, a quote) often triggers it."})
+    # the same endpoint recorded as several roles is one finding; keep which roles saw it
+    merged = {}
+    for c in cands:
+        e = c["evidence"]
+        key = (c["check"], c["title"].split(" as ")[0].split(" returns ")[0], str(e.get("fields") or e.get("match", "")))
+        if key in merged:
+            merged[key]["evidence"].setdefault("also_roles", []).append(e.get("role"))
+        else:
+            merged[key] = c
+    save_candidates(root, cfg, "leaks", list(merged.values()),
+                    extra={"responses_scanned": len(load_requests(root, cfg))})
+
+
 def save_candidates(root, cfg, kind, cands, extra):
     for i, c in enumerate(cands, 1):
         c["cid"] = f"{kind[:2].upper()}{i:02d}"
@@ -348,14 +433,17 @@ def main() -> None:
     s.add_argument("--spec"); s.add_argument("--seconds", type=float, default=2.0)
     s = sub.add_parser("send"); s.add_argument("--role"); s.add_argument("--method", default="GET")
     s.add_argument("--url", required=True); s.add_argument("--json"); s.add_argument("--data")
-    s.add_argument("--ctype"); s.add_argument("--repeat", type=int, default=1)
+    s.add_argument("--ctype"); s.add_argument("--repeat", type=int, default=1, help="max 3 (20 with --security)")
+    s.add_argument("--security", action="store_true", help="security mode, only when the user asked for it")
     s = sub.add_parser("matrix"); s.add_argument("--roles")
     s = sub.add_parser("idor"); s.add_argument("--role")
+    sub.add_parser("leaks")
     a = p.parse_args()
     root, _ = resolve_root(a.root)
     cfg = load_config(root)
     mode = current_mode(root, cfg)
-    {"record": cmd_record, "send": cmd_send, "matrix": cmd_matrix, "idor": cmd_idor}[a.cmd](a, root, cfg, mode)
+    {"record": cmd_record, "send": cmd_send, "matrix": cmd_matrix, "idor": cmd_idor,
+     "leaks": cmd_leaks}[a.cmd](a, root, cfg, mode)
 
 
 if __name__ == "__main__":

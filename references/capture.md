@@ -41,8 +41,10 @@ readable on horizontal lines, nothing important covered.
 ## Other modes
 
 - **Retest**: `capture.py --root <root> --id U1` (no `--spec`) replays `specs/U1.json`.
-- **Sign-in by the user**: `capture.py --root <root> --login <login-url>` opens a visible
-  browser; the user signs in and closes the tab; the session is saved (git-ignored) to
-  `qa-lens/.auth/` and reused by `capture.py` and `probe.py`.
+- **Sign-in by the user**: use `auth.py --manual --role <name>` (one session per role);
+  `capture.py --login <url>` still works for a single unnamed session.
+- **Private data on screen** (tokens, ID numbers, other users' names in an authz bug): list
+  their selectors in `"mask": [...]`; they are covered with a dark box. Password fields are
+  always covered. Never capture a secret: log it with text evidence instead.
 - **State that cannot be replayed** (SSO, one-time links): take a screenshot with any tool
   and annotate it with `rect` in image pixels: `capture.py --id U1 --image shot.png --spec ann.json`.

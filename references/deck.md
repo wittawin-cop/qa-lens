@@ -10,7 +10,9 @@ New deck: summary slide (open bugs by severity, run, code table) → **Coverage*
 severity badge (and FIXED/RETEST badge), screenshot, URL, why it is a bug, expected,
 actual, fix, code location; repro steps and everything else in the speaker notes.
 Default includes `Open,Retest`; `--all` every status. Low-confidence observations (< 5)
-never go into the deck.
+and md-only bugs (Low in Accessibility, Content, Performance, Security) never go into the
+deck; they stay in qa-lens.md. A bug with no screenshot but text evidence gets a dark
+evidence box (its curl and `evidence`, already masked) where the image would be.
 
 ## Updating a deck people already use (incl. SharePoint / PowerPoint Online)
 

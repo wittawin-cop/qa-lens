@@ -27,7 +27,7 @@ and never changes state has not tested the product.
 | Step | Read |
 |---|---|
 | 2. Plan | `references/test-planning.md` |
-| 5. Flows, roles, abuse (the core) | `references/business-logic.md`, `references/side-effects.md` |
+| 5. Flows, roles, business rules (the core) | `references/business-logic.md`, `references/side-effects.md` |
 | 6. Automated sweep | `references/probes.md` |
 | 7. Explore: accessibility / performance / security | `references/accessibility.md`, `references/performance.md`, `references/security-safe.md` |
 | 8. Before logging any bug | `references/oracles-and-confidence.md` |
@@ -62,9 +62,9 @@ stops because files in the skill were edited, show the list and ask before `-For
 | Do | Command |
 |---|---|
 | Start / reuse today's run (prints the mode) | `qa_lens.py init --base-url <url> [--new-run] [--approve-staging]` |
-| Sign in every role | `auth.py` (one role: `--role admin`; the user signs in: `--manual`) |
+| Sign in every role | `auth.py` · user signs in: `--manual --role R [--login-url U --rank N]` · still valid? `--check` |
 | Plan areas / mark outcome | `plan --json plan.json` · `cover --id AR3 --status Tested [--bugs F1] [--set-bugs ...] [--note why]` |
-| API: record / replay as others / ids / one request | `apitest.py record --role R --url U [--spec s.json]` · `matrix` · `idor` · `send --role R --method POST --url U --json '{}' [--repeat N]` |
+| API: record / replay as others / ids / leaks / one request | `apitest.py record --role R --url U [--spec s.json]` · `matrix` · `idor` · `leaks` · `send --role R --method POST --url U --json '{}' [--repeat N]` |
 | Note test data created | `qa_lens.py data --what "booking QA-0412 (id 981)" --role user` |
 | Log / change a bug | `add --json bug.json` · `update --id F1 --status Fixed --note ... [--confidence 8] [--oracle "..."]` |
 | Sweep / capture / deck | `probe.py [--role R]` · `capture.py --id F1 [--spec s.json] [--role R]` · `build_pptx.py [--update deck.pptx]` |
@@ -98,17 +98,31 @@ its `.env`), treat that one flow as off limits and say so in coverage.
 
 Gather the sources (spec, PRD, README, routes, roles, branch diff), list 8–20 coverage
 areas across SFDIPOT with a risk each, including **`kind: "flow"`** areas for every journey
-that changes data and **`kind: "authz"`** areas for every important resource when there are
-several roles. Record with `qa_lens.py plan`. Tell the user the plan in a few lines.
+that changes data, **`kind: "authz"`** areas for every important resource when there are
+several roles, and at least one **`kind: "security"`** area (data exposure: responses, browser storage, secrets). Record with `qa_lens.py plan`. Tell the user the plan in a few lines.
 
 ## 3. Roles
 
-`qa-lens.config.json` lists the roles (template `config.example.json`): login steps, a
-`rank` (higher = more power) and `${VARIABLE}` names; the values live in `<root>/.env.qa`
-(git-ignored; `templates/env.qa.example`). Run `auth.py`; each role gets its own session.
-If `.env.qa` or a role is missing, look in the project's seed/fixture files for test
-accounts and tell the user what to add; for SSO, `auth.py --role X --manual` lets the user
-sign in. Missing roles are a coverage gap: say so.
+Every role is a separate view of the product: test each one, never only the first that works.
+Do not ask the user to type passwords into the chat. Get each role in, best first:
+
+1. **Already configured**: `auth.py --check` reopens every saved session; reuse what works.
+2. **The user signs in** (default when no `.env.qa`): ask which roles exist (or read them
+   from the code/seed files), then for each `auth.py --root <root> --manual --role <name>
+   --login-url <url> --rank <n>`. A browser opens with a banner naming the role; the user
+   signs in (password, SSO, OTP) and the window closes by itself once signed in. Run the
+   roles one after another and tell the user which comes next. Works for SSO and 2FA; no
+   secret passes through you.
+3. **Test accounts in the repo** (sandbox only): seed/fixture/README test accounts may be
+   used as `.env.qa` values; tell the user which file they came from.
+4. **Sign-up** (sandbox only): create a `QA-` account for a self-service role and record it
+   with `qa_lens.py data`.
+
+`.env.qa` (git-ignored, `templates/env.qa.example`) with steps in the config is for
+unattended reruns. Sessions expire: `auth.py --check` before the flow/authz phase and
+before retest; sign the expired ones in again. Ask for a second account of the same role
+and one from another tenant/company when the app has them: IDOR needs them. Missing roles
+are a coverage gap: say so.
 
 ## 4. Code recon
 
@@ -117,14 +131,29 @@ checks per endpoint and role**, state machines (statuses and allowed transitions
 validation and limits, scheduled jobs, emails sent, and defects visible in code alone.
 Note what the code *promises*; the product must keep it.
 
-## 5. Flows, roles and abuse (read `references/business-logic.md` and `side-effects.md`)
+## 5. Flows, roles and business rules (read `references/business-logic.md` and `side-effects.md`)
 
 The core of the run. As each role, walk every `flow` area end to end and change real
 (QA-) state, recording the API as you go (`apitest.py record`). Then run `matrix` and
-`idor`, abuse the state machines (self-approval, skipping, repeating, late, for someone
-else, boundaries), try injection markers and account enumeration, and after every change
-check the side effects (server log, database read-only, email catcher if present, jobs).
-Bugs found at API level carry `role` and `repro_curl`.
+`idor`, check each state-machine rule the code does not clearly enforce (self-approval,
+skipping, repeating, late, for someone else, boundaries) with one request each, put the
+HTML markers in text fields, and after every change check the side effects (server log,
+database read-only, email catcher if present, jobs). Bugs found at API level carry `role`
+and `repro_curl`. **Code first**: with source, read the guard before sending requests;
+a rule proven in code plus one confirming request beats ten probes.
+
+**Data exposure** (read `references/security-safe.md`): after recording, `apitest.py leaks`
+scans the responses the app already received for password hashes, tokens, OTPs, ID
+numbers, other users' e-mails and stack traces; `probe.py` (step 6) checks what the page
+keeps in the browser, source maps and caching. Record the outcome in a `kind: "security"`
+area (`check` requires one). A leak or broken access control outranks everything on the page.
+
+**Security mode** (opt-in): only when the user asks for a security or vulnerability check,
+add the checks in `security-safe.md` → Security mode (`probe.py --security`, extra fields,
+error input, limiter, sign-out, redirect, uploads). Tell the user first, in one line, that
+these may be interrupted by model safeguards unless the account has Defense Access
+(Anthropic Cyber Verification Program). Otherwise list them under "Not tested" with the
+reason "security mode not requested".
 
 ## 6. Automated sweep (read `references/probes.md`)
 
@@ -157,17 +186,30 @@ script, never reused, and continue across runs. Same defect on another page →
 `update --id <CODE> --add-url <url>`, not a new code.
 
 ```bash
-python "$SKILL_DIR/scripts/qa_lens.py" add --root <root> --json bug.json
+# keep bug JSON files in <root>/qa-lens/.work/ (git-ignored); add masks secrets in the file after reading it
+python "$SKILL_DIR/scripts/qa_lens.py" add --root <root> --json qa-lens/.work/bug.json
 ```
 
 Fields (example `templates/bug.example.json`): `category, severity, title (< 70 chars),
 page, url, steps[], expected, actual, code_location (path:line), suggested_fix,
 environment, notes`, plus **`confidence` (1–10, required)**, **`oracle` (why it is a bug,
 required except Suggestions)**, `area` (the coverage area id), and for role or API bugs
-`role` and `repro_curl` (from `apitest.py`, session as `<COOKIE:role>`). Prose in the
+`role` and `repro_curl` (from `apitest.py`, session as `<COOKIE:role>`), and for text
+evidence `evidence` (headers, response excerpt; secrets are masked on save). Prose in the
 report language (default Thai). Confidence below 5 goes to the appendix, not the deck.
-An API-only bug may have the curl instead of a screenshot; a screenshot of what the wrong
-role sees is still better evidence when there is a page.
+**Evidence: screenshot, text, or md only.**
+- **md only** (no screenshot, no slide): every **Low** in Accessibility, Content,
+  Performance and Security, e.g. axe findings (aria-label, contrast), missing meta tags,
+  dev-server timings, missing headers on a dev server. Raise one above Low only when it
+  blocks a real task or exposes data; then it gets evidence and a slide.
+- **Text evidence** (slide with an evidence box, no screenshot): headers, cookie flags,
+  CORS, exposed files, secrets, API responses. Put the curl in `repro_curl` and the
+  response/headers in `evidence`; `add` masks secrets (first 4 characters). **Never
+  screenshot a secret, token or someone's personal data**: the image would leak it.
+- **Screenshot**: anything a person sees on a page. A screenshot of what the wrong role
+  sees is the strongest authz evidence; cover private values with `"mask"` in the spec.
+
+Do not spend exploration time on a11y or cosmetic polish while flows, roles or leaks are untested.
 
 ## 9. Screenshot each bug (read `references/capture.md`)
 

@@ -106,12 +106,13 @@ bug ที่แพงที่สุดมักเป็นเรื่อง 
 ### Claude ทำอะไรบ้างระหว่างทดสอบ
 
 1. **วางแผน**: อ่าน spec, README และ routes แล้วแบ่งเป็นพื้นที่ทดสอบ 8–20 เรื่องตาม SFDIPOT (โครงสร้าง, ฟังก์ชัน, ข้อมูล, การเชื่อมต่อ, แพลตฟอร์ม, การใช้งาน, เวลา) ให้คะแนนความเสี่ยง และ**บังคับให้มีหมวด flow (เปลี่ยนสถานะ) กับหมวดสิทธิ์**
-2. **Flow, สิทธิ์ และมุมผู้โจมตี** (ทำก่อน): login ทุกบทบาท (`auth.py`), เดิน flow จริง, อัด API แล้วยิงซ้ำด้วยบทบาทอื่น (`apitest.py matrix`), ลองเปลี่ยน id (IDOR), ทำผิดลำดับ (อนุมัติตัวเอง, ยกเลิกหลัง check-in, กดซ้ำ), ฝังข้อความ HTML, ลองเดาบัญชีและจำกัดความถี่ จากนั้นตามดูผลข้างเคียงใน log ของ server, ฐานข้อมูล (อ่านอย่างเดียว) และอีเมลถ้ามีตัวดักอีเมล
+2. **Flow, สิทธิ์ และมุมผู้โจมตี** (ทำก่อน): login ทุกบทบาท (`auth.py --manual` เปิดเบราว์เซอร์ให้คุณ login เอง ไม่ต้องบอกรหัสในแชท), เดิน flow จริง, อัด API แล้วยิงซ้ำด้วยบทบาทอื่น (`apitest.py matrix`), ลองเปลี่ยน id (IDOR), ทำผิดลำดับ (อนุมัติตัวเอง, ยกเลิกหลัง check-in, กดซ้ำ), ฝังข้อความ HTML, ลองเดาบัญชีและจำกัดความถี่, สแกน response หาข้อมูลรั่ว (`apitest.py leaks`) จากนั้นตามดูผลข้างเคียงใน log ของ server, ฐานข้อมูล (อ่านอย่างเดียว) และอีเมลถ้ามีตัวดักอีเมล
 3. **ตรวจอัตโนมัติ** (`probe.py`): ทุกหน้า × ทุกขนาดจอ (และทุกบทบาท) ใช้เวลาไม่กี่วินาที
    - ♿ Accessibility ตาม WCAG 2.2 AA (axe-core) และขนาดปุ่มบนมือถือ
    - ⚡ Performance ตาม Core Web Vitals (LCP, CLS) และขนาด JS
    - 🧱 console error, request ที่ fail, ลิงก์เสีย, ภาพเสีย, scroll แนวนอน
-   - 🔒 security headers, cookie flags และ key ลับที่หลุดไปใน JavaScript (ดูอย่างเดียว)
+   - 🔒 security headers, cookie flags, key ลับใน JavaScript, source map, token ใน localStorage, JWT (ดูอย่างเดียว)
+   - 🛡️ **โหมด security (เปิดเมื่อขอเท่านั้น)**: ไฟล์ที่ไม่ควรเปิดได้ (`.env`, `.git`), CORS, ฟิลด์เกิน, error input, limiter, logout, redirect ควรมี Defense Access ([Cyber Verification Program](https://support.claude.com/en/articles/14604842-real-time-cyber-safeguards-on-claude)) ไม่งั้นอาจถูก safeguards ของ model หยุดกลางทาง
 4. **ลองใช้งานด้วยมือ**: หน้าตาและการใช้งาน ค่าขอบ (0, ค่าสูงสุด, ติดลบ), refresh กลางทาง, กดซ้ำ, มือถือ, การสลับภาษา
 5. **พิสูจน์ก่อนรายงาน**: ทำให้เกิดซ้ำ 2 ครั้ง, ตรวจว่าไม่ใช่สิ่งที่ตั้งใจออกแบบไว้, อ้างหลักฐาน แล้วให้คะแนนความมั่นใจ 1–10 ข้อที่มั่นใจต่ำกว่า 5 จะไปอยู่ในภาคผนวก ไม่ส่งให้ Dev
 6. **ส่งงาน**: รายงาน, ภาพตีกรอบ, สไลด์, รายการข้อมูลทดสอบที่สร้าง และสรุปว่าทดสอบไปกี่เรื่องจากที่วางแผนไว้ อะไรยังไม่ได้ทดสอบเพราะอะไร
@@ -153,6 +154,8 @@ bug ที่แพงที่สุดมักเป็นเรื่อง 
 
 - `evals/finds-seeded-bugs/`: ร้านค้าจำลอง **17 bug** ครบทุกหมวด (UI, a11y, flow, security)
 - `evals/roles-and-flows/`: ระบบจองห้อง 4 บทบาท **11 bug** ด้านสิทธิ์ ลำดับสถานะ และ validation ฝั่ง server (รัน `python evals/roles-and-flows/files/mini-booking/server.py`)
+- `evals/leaks/`: ระบบโน้ตหลายองค์กร **15 ช่องโหว่ข้อมูลรั่ว** (`.env`, `.git`, source map, API คืน hash/PII, IDOR, CORS, mass assignment, token ใน URL ฯลฯ) **ไม่ให้ซอร์ส backend** ต้องหาจากพฤติกรรมเท่านั้น (รัน `python evals/leaks/backend/server.py`)
+- `evals/comparisons/`: ผลเทียบ skill กับ prompt ปกติ
 
 ```bash
 # 1) เปิดร้านจำลอง

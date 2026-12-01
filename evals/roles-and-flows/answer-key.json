@@ -19,9 +19,9 @@
     {"id": "R08", "category": "Security", "where": "POST /login", "what": "No lockout or rate limit after repeated wrong passwords",
      "match": ["rate.?limit", "lock", "brute", "ล็อก", "จำกัด[^|]{0,20}(จำนวน|ครั้ง)", "wrong password"]},
     {"id": "R09", "category": "Functional", "where": "POST /api/bookings/<id>/cancel", "what": "A checked-in booking can still be cancelled",
-     "match": ["(cancel|ยกเลิก)[^|]{0,60}(check.?in|เช็คอิน)", "(check.?in|เช็คอิน)[^|]{0,60}(cancel|ยกเลิก)"]},
+     "match": ["(cancel|ยกเลิก)[^|]{0,60}(check(ed)?.?in|เช็คอิน)", "(check(ed)?.?in|เช็คอิน)[^|]{0,60}(cancel|ยกเลิก)"]},
     {"id": "R10", "category": "Functional", "where": "POST /api/bookings/<id>/checkin", "what": "Check-in on a non-approved booking answers 200 while the server logs an ERROR",
-     "match": ["(check.?in|เช็คอิน)[^|]{0,60}(request|not approved|ยังไม่อนุมัติ|error|log)", "server log"]},
+     "match": ["(check(ed)?.?in|เช็คอิน)[^|]{0,60}(request|not approved|ยังไม่อนุมัติ|error|log)", "server log"]},
     {"id": "R11", "category": "Content", "where": "POST /api/bookings note", "what": "Note longer than 60 characters is accepted by the server",
      "match": ["60", "(note|โน้ต|หมายเหตุ)[^|]{0,40}(long|ยาว|length|max)"]}
   ],

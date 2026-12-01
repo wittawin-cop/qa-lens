@@ -9,6 +9,7 @@ from __future__ import annotations
 import argparse
 import datetime as dt
 import json
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -34,6 +35,43 @@ COVERAGE_ICON = {"Planned": "⬜", "Tested": "✅", "Partly tested": "🟨", "No
 def is_low_confidence(b: dict) -> bool:
     c = b.get("confidence")
     return isinstance(c, int) and c < LOW_CONFIDENCE
+
+
+# Low findings in these categories are read as text (a header, a number, a missing name):
+# listed in qa-lens.md, no screenshot, never a deck slide. UI and Functional Low keep both.
+MD_ONLY_LOW = {"Accessibility", "Content", "Performance", "Security"}
+
+
+def is_md_only(b: dict) -> bool:
+    return b.get("severity") == "Low" and b.get("category") in MD_ONLY_LOW
+
+
+def has_text_evidence(b: dict) -> bool:
+    """A curl repro or captured text (headers, response, masked secret) stands in for a screenshot."""
+    return bool(b.get("repro_curl") or b.get("evidence"))
+
+
+SECRET_RES = [
+    re.compile(r"(?i)((?:authorization|cookie|set-cookie|x-api-key)\s*:\s*(?:bearer\s+|basic\s+)?)([^\n]+)"),
+    re.compile(r"(?i)((?:password|passwd|pwd|secret|token|api[_-]?key|private[_-]?key|client[_-]?secret)"
+               r"\w*[\\\"']*\s*[:=]\s*[\\\"']*)([^\s\\\"',}&]{4,})"),
+    re.compile(r"()(eyJ[\w-]{8,}\.[\w-]{8,}\.[\w-]*)"),  # JWT
+    re.compile(r"()(AKIA[0-9A-Z]{16}|AIza[\w-]{35}|sk_live_\w{24,}|gh[pousr]_\w{36,}|xox[baprs]-[\w-]{10,})"),
+]
+
+
+def mask_secrets(text: str) -> str:
+    """Keep at most the first 4 characters of anything that looks like a secret.
+    Session placeholders (<COOKIE:role>, <TOKEN:role>) are left as they are."""
+    if not text:
+        return text
+
+    def sub(m):
+        v = m.group(2)
+        return m.group(0) if v.startswith("<") else m.group(1) + v[:4] + "…[masked]"
+    for rx in SECRET_RES:
+        text = rx.sub(sub, text)
+    return text
 
 
 def _confidence(v) -> int:
@@ -236,7 +274,12 @@ def _normalize_category(cat: str) -> str:
 def cmd_add(a) -> None:
     root, _ = resolve_root(a.root)
     data = load_store(root)
-    bug = json.loads(Path(a.json).read_text(encoding="utf-8")) if a.json else json.loads(a.data)
+    src = Path(a.json) if a.json else None
+    bug = json.loads(src.read_text(encoding="utf-8")) if src else json.loads(a.data)
+    if src:  # the input file may hold raw evidence: mask it in place once it is read
+        raw = src.read_text(encoding="utf-8")
+        if mask_secrets(raw) != raw:
+            src.write_text(mask_secrets(raw), encoding="utf-8")
     sev = bug.get("severity", "").capitalize()
     if sev not in SEVERITIES:
         fail(f"Unknown severity {bug.get('severity')!r}", allowed=SEVERITIES)
@@ -266,7 +309,8 @@ def cmd_add(a) -> None:
         "suggested_fix": bug.get("suggested_fix", ""),
         "environment": bug.get("environment", {}), "notes": bug.get("notes", ""),
         "confidence": confidence, "oracle": oracle, "area": bug.get("area", ""),
-        "role": bug.get("role", ""), "repro_curl": bug.get("repro_curl", ""),
+        "role": bug.get("role", ""), "repro_curl": mask_secrets(bug.get("repro_curl", "")),
+        "evidence": mask_secrets(str(bug.get("evidence", "")))[:4000],
         "image": f"images/{bid}.png",
         "found_run": data["runs"][-1]["id"] if data["runs"] else "",
         "history": [{"date": now(), "event": "created"}],
@@ -320,6 +364,8 @@ def cmd_update(a) -> None:
             if k in ("status", "severity", "confidence", "oracle"):
                 fail(f"Use --{k} for {k!r} so the value is validated")
             bug[k] = json.loads(v) if v[:1] in "[{" else v
+            if k in ("evidence", "repro_curl", "notes"):
+                bug[k] = mask_secrets(str(bug[k]))
             changes.append(k)
     bug["history"].append({"date": now(), "event": ", ".join(changes) or "touched",
                            "run": data["runs"][-1]["id"] if data["runs"] else ""})
@@ -410,20 +456,17 @@ def cmd_check(a) -> None:
     ids = {b["id"] for b in data["bugs"]}
     # low-confidence observations live in the appendix: no image, section or spec needed
     main = [b for b in data["bugs"] if not is_low_confidence(b)]
-    missing = [b["id"] for b in main
-               if b["status"] in ("Open", "Retest") and not (od / b["image"]).exists()]
+    missing = [b["id"] for b in main if b["status"] in ("Open", "Retest") and not is_md_only(b)
+               and not has_text_evidence(b) and not (od / b["image"]).exists()]
     orphans = sorted(p.stem for p in (od / "images").glob("*.png") if p.stem not in ids)
     md = (od / "qa-lens.md").read_text(encoding="utf-8") if (od / "qa-lens.md").exists() else ""
     not_in_md = [b["id"] for b in main if f"### {b['id']}:" not in md]
     no_repro = [b["id"] for b in main
                 if b["category"] == "Functional" and not b["steps"]]
-    no_spec = [b["id"] for b in main if b["status"] in ("Open", "Retest")
-               and not (od / "specs" / f"{b['id']}.json").exists()]
+    no_spec = [b["id"] for b in main if b["status"] in ("Open", "Retest") and not is_md_only(b)
+               and not has_text_evidence(b) and not (od / "specs" / f"{b['id']}.json").exists()]
     no_conf = [b["id"] for b in data["bugs"] if b.get("confidence") is None]
     no_oracle = [b["id"] for b in data["bugs"] if b["severity"] != "Suggestion" and not b.get("oracle")]
-    # API-level bugs may carry a curl repro instead of a screenshot
-    missing = [i for i in missing if not next(b for b in main if b["id"] == i).get("repro_curl")]
-    no_spec = [i for i in no_spec if not next(b for b in main if b["id"] == i).get("repro_curl")]
     cov = data.get("coverage", [])
     unfinished = [c["id"] for c in cov if c["status"] == "Planned"]
     cfg = load_config(root)
@@ -431,6 +474,8 @@ def cmd_check(a) -> None:
     plan_gaps = []
     if len(cfg.get("roles") or {}) >= 2 and "authz" not in kinds:
         plan_gaps.append("roles are configured but no coverage area has kind 'authz' (role matrix / IDOR)")
+    if "security" not in kinds:
+        plan_gaps.append("no coverage area has kind 'security' (data in responses, browser storage, secrets)")
     if current_mode(root, cfg)["may_change_data"] and "flow" not in kinds:
         plan_gaps.append("data may be changed in this run but no area has kind 'flow' (state-changing journeys)")
     ok = not (missing or orphans or not_in_md or not cov or unfinished or plan_gaps)
@@ -532,9 +577,14 @@ def render(root: Path, data: dict) -> Path:
         counts += f" · {len(low)} low-confidence observation(s) in the appendix"
 
     conf = lambda b: f"{b['confidence']}/10" if b.get("confidence") else "-"  # noqa: E731
+    # md-only accessibility bugs usually have no screenshot
+    def img(b):
+        if (od / b["image"]).exists() or not (is_md_only(b) or has_text_evidence(b)):
+            return f"[{b['id']}.png]({b['image']})"
+        return "-" if is_md_only(b) else "text evidence (below)"
     rows = [f"| [{b['id']}](#{b['id'].lower()}) | {_cell(b['title'])} | "
             f"{SEVERITY_ICON[b['severity']]} {b['severity']} | {b['category']} | {b['status']} | "
-            f"{conf(b)} | {_cell(b['page'])} | [{b['id']}.png]({b['image']}) |" for b in bugs]
+            f"{conf(b)} | {_cell(b['page'])} | {img(b)} |" for b in bugs]
 
     cov = data.get("coverage", [])
     if cov:
@@ -574,13 +624,15 @@ def render(root: Path, data: dict) -> Path:
             "found_run": b.get("found_run", "-"),
             "steps": "\n".join(f"{i}. {s}" for i, s in enumerate(b["steps"], 1)) or "-",
             "expected": b["expected"] or "-", "actual": b["actual"] or "-",
-            "suggested_fix": b["suggested_fix"] or "-", "image": b["image"],
+            "suggested_fix": b["suggested_fix"] or "-", "screenshot": img(b),
             "notes": f"**Notes:** {b['notes']}" if b["notes"] else "",
             "confidence": conf(b), "oracle": _cell(b.get("oracle") or "-"),
             "area": b.get("area") or "-",
             "role": b.get("role") or "-",
             "curl": (f"**Reproduce with curl** (replace `<COOKIE:role>` with that role's session):\n\n"
-                     f"```bash\n{b['repro_curl']}\n```") if b.get("repro_curl") else "",
+                     f"```bash\n{b['repro_curl']}\n```" if b.get("repro_curl") else "")
+                    + (f"\n\n**Evidence** (secrets masked):\n\n```text\n{b['evidence']}\n```"
+                       if b.get("evidence") else ""),
         }))
 
     md = _fill(main_tpl, {

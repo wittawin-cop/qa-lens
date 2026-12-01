@@ -2,6 +2,48 @@
 
 Each release bumps `VERSION`; the installer prints the old and new version when it updates.
 
+## 1.5.0 (2026-12-01): security first, less screenshot noise
+- **Evidence by kind.** Low findings in Accessibility, Content, Performance and Security are
+  md only: no screenshot, no slide (`is_md_only`). axe findings (aria-label, contrast) are
+  always Low. Header/file/token/API findings use **text evidence** (`repro_curl` +
+  new `evidence` field) instead of a screenshot; the deck draws a dark evidence box for
+  them instead of the "no image" placeholder. `add`/`update` mask secret-looking values
+  (first 4 characters). `capture.py` spec `"mask": [...]` covers private data in images;
+  password fields are always covered.
+- **Leak checks.** `probe.py`: exposed files (`.env`, `.git`, actuator, SQL dumps, config
+  with secrets, phpinfo, API docs), source maps, tokens in Web Storage, JWT without `exp`
+  or with personal data, tokens/PII in URLs, CORS reflecting any origin, cacheable
+  signed-in responses. `apitest.py leaks`: password hashes/tokens/OTP/ID numbers in
+  responses, other users' e-mails, stack traces/SQL/paths. `check` requires a
+  `kind: "security"` coverage area. Manual checklist adds mass assignment, error leaks,
+  session end, open redirect, uploads.
+- **Roles without passwords in chat.** `auth.py --manual --role R --login-url U --rank N`
+  adds a role and lets the user sign in (SSO/OTP fine); a banner names the role and the
+  window closes by itself once sign-in is detected. Roles whose `.env.qa` values are
+  missing fall back to manual. `auth.py --check` now reopens each session's landing page
+  and reports expired sessions. `capture.py --login` shares the same code.
+- **Evals.** First A/B against a plain prompt (Sonnet 5.5), see
+  `evals/comparisons/2026-12-01-sonnet-skill-vs-baseline.md`: same recall, the old cases
+  are too easy to tell them apart. New case `evals/leaks/`: Leaky Notes, two tenants, 15
+  seeded data-exposure defects, backend source withheld (behaviour only); the scripts
+  alone reach recall 0.6, the rest needs the manual checks in `security-safe.md`.
+- **Security mode is opt-in.** The leaks A/B runs were stopped by model safeguards
+  (`[cyber]`) on Sonnet 5.5 and Opus 5.5, with and without the skill. Default runs now stay
+  passive and code first: `probe.py` checks only what the page itself loaded (storage,
+  JWT, URLs, source maps, caching from the page's own responses); the `.env`/`.git`/
+  actuator wordlist and the CORS replay need `probe.py --security`; `send --repeat` is
+  capped at 3 (20 with `--security`); extra-field, error-input, limiter, sign-out and
+  redirect checks start from the code and one confirming request, and the active versions
+  run only when the user asks for a security check (and are told about Defense Access).
+  Wording moved from "abuse / attacker" to business rules.
+- `add --json` masks secret-looking values in the input file itself after reading it, and SKILL.md says to keep bug JSON in `qa-lens/.work/` (git-ignored): a run left a raw `password_hash` in a helper file.
+- **Fixes found by those runs.** Roles answer key (`check.?in` missed `checked_in`);
+  `build_pptx.py` listed text-evidence bugs as missing images; `auth.py` checked the URL
+  before a fetch-then-navigate sign-in finished (now polls 10 s); `probe.py` missed source
+  maps on servers without HEAD and checked CORS/caching without the page's bearer token;
+  `apitest.py matrix` failed when one role had no session; `leaks` repeated one endpoint
+  per role.
+
 ## 1.4.1 (2026-12-01)
 - `qa-lens.md` opens with a **Fix checklist**: one checkbox per bug. Whoever fixes a bug
   (a developer or an AI coding agent) ticks its box; the next render keeps the tick and

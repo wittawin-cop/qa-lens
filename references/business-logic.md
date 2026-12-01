@@ -1,4 +1,4 @@
-# Roles, flows and abuse: testing like an attacker and like the business
+# Roles, flows and business rules: does every role get exactly what it should?
 
 Breadth tools (probe, axe) find what a page looks like. The expensive bugs live in **who
 may do what, in which order, to whose data**. Spend most of a sandbox run here.
@@ -27,10 +27,12 @@ Candidates come with a curl repro (`<COOKIE:role>` placeholder). Confirm before 
 is the data really private to the owner? is the other role really lower? Then log it as
 `Security` with `role`, `repro_curl` and an OWASP A01 oracle.
 
-## 3. Abuse the state machine
+## 3. Check the state machine
 
 Draw the states of each business object (booking: requested → approved → checked-in →
-done / cancelled; invitation: sent → accepted / expired) and try:
+done / cancelled; invitation: sent → accepted / expired). Read the transition guards in the
+code first (status checks, owner checks); then confirm each rule the code does not
+clearly enforce with one request:
 
 | Try | Example |
 |---|---|
@@ -44,7 +46,7 @@ done / cancelled; invitation: sent → accepted / expired) and try:
 
 Use the UI first; use `apitest.py send` to try what the UI does not offer.
 
-## 4. Inputs as an attacker
+## 4. Server-side rules for input
 
 With `send` or the form, as a normal role, on QA- records:
 - **Server-side validation**: values the form blocks (too long, wrong type, negative, HTML).
@@ -54,13 +56,19 @@ With `send` or the form, as a normal role, on QA- records:
   is a bug. Never use script payloads.
 - **Text in URLs that pages echo** (error messages, search terms, invitation pages).
 
-## 5. Accounts and authentication
+## 5. Accounts and sessions (code first)
 
-- **Enumeration**: compare login / forgot-password / sign-up responses (status, text,
-  timing) for a known test email vs `qa-nobody-<random>@example.test`. Different = leak.
-- **Rate limiting**: 10 wrong passwords for a QA test account with `send --repeat 10`;
-  look for 429, lockout or captcha. Never against real accounts, never more than 20.
-- **Session**: log out, then replay a recorded request; change password and replay.
+With source, read the code before sending anything: it answers most of these exactly.
+- **Same answer for unknown accounts**: compare login / forgot-password / sign-up responses
+  for a known test email vs `qa-nobody-<random>@example.test` (one request each).
+- **Sign-in limiter**: look for the limiter / lockout in code or config. No source: 3 wrong
+  passwords on a QA account (`send --repeat 3`) only shows whether a message or 429
+  appears; a full lockout check belongs to security mode.
+- **Sign-out ends the session**: does the logout handler revoke the session/token
+  server-side? Confirm once: sign out, then repeat one recorded GET as that role.
+- **Profile/update endpoints accept only their own fields**: read the handler (allow-list
+  vs `Object.assign(user, body)` / `**data`). Confirm once by adding one extra field
+  (e.g. `"role"`) to a QA account's own update and reading it back.
 
 ## 6. Follow the side effects
 
